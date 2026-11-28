@@ -349,7 +349,7 @@ export default function ExamVisibilityModal({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Sliders className="h-5 w-5 text-indigo-400" />
-              <h3 className="font-black text-base sm:text-lg text-white">التحكم في ظهور النتيجة والحلول النموذجية</h3>
+              <h3 className="font-black text-base sm:text-lg text-[var(--text-color)]">التحكم في ظهور النتيجة والحلول النموذجية</h3>
             </div>
             <p className="text-xs text-slate-400 font-medium">امتحان: <span className="text-indigo-300 font-bold">{examTitle}</span></p>
           </div>
@@ -554,7 +554,7 @@ export default function ExamVisibilityModal({
                               </button>
                             </td>
                             <td className="p-3">
-                              <div className="font-bold text-white text-xs">{st.name}</div>
+                              <div className="font-bold text-[var(--text-color)] text-xs">{st.name}</div>
                               {st.email && <div className="text-[10px] text-slate-400 font-mono mt-0.5">{st.email}</div>}
                               {st.status && (
                                 <div className="text-[10px] mt-1 flex items-center gap-1.5 flex-wrap">

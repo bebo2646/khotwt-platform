@@ -1370,7 +1370,7 @@ export default function CourseDetail() {
       />
       
       {/* Visual Breadcrumbs */}
-      <div className="flex items-center gap-3 text-xs text-[#8b90b8] font-medium pb-2 select-none" aria-label="Breadcrumb">
+      <div className="flex items-center gap-3 text-xs text-[var(--text-muted)] font-medium pb-2 select-none" aria-label="Breadcrumb">
         <button
           type="button"
           onClick={() => navigate('/courses')}
@@ -1657,8 +1657,8 @@ export default function CourseDetail() {
               <div className="w-16 h-16 rounded-full bg-[#6D5DFC]/10 border border-[#6D5DFC]/20 flex items-center justify-center mx-auto text-[#40c9ff] text-2xl">
                 💬
               </div>
-              <h3 className="font-black text-base text-white">منتدى ونقاشات الكورس</h3>
-              <p className="text-xs text-[#8b90b8] max-w-md mx-auto">
+              <h3 className="font-black text-base text-[var(--text-color)]">منتدى ونقاشات الكورس</h3>
+              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
                 يمكن لجميع الطلاب المشتركين طرح استفساراتهم والتواصل مع المعلم وزملائهم في الكورس عبر جروب التيليجرام الرسمي.
               </p>
             </div>
@@ -1666,11 +1666,11 @@ export default function CourseDetail() {
 
           {activeCourseTab === 'exams' && (
             <div className="space-y-4">
-              <h3 className="font-black text-base text-white">امتحانات وتدريبات الكورس</h3>
+              <h3 className="font-black text-base text-[var(--text-color)]">امتحانات وتدريبات الكورس</h3>
               {displayExamsCount === 0 ? (
-                <p className="text-xs text-[#8b90b8]">لا توجد اختبارات إضافية منشورة في هذا التاب.</p>
+                <p className="text-xs text-[var(--text-muted)]">لا توجد اختبارات إضافية منشورة في هذا التاب.</p>
               ) : (
-                <p className="text-xs text-[#8b90b8]">جميع الاختبارات والكويزات متاحة داخل وحدات الكورس بالأسفل.</p>
+                <p className="text-xs text-[var(--text-muted)]">جميع الاختبارات والكويزات متاحة داخل وحدات الكورس بالأسفل.</p>
               )}
             </div>
           )}
@@ -1950,7 +1950,7 @@ export default function CourseDetail() {
       {/* 4. Curriculum Accordion Structure */}
       <div id="curriculum-section" className="space-y-5 text-right scroll-mt-6" dir="rtl">
         <div className="flex items-center gap-3 pt-4 pb-2">
-          <h2 className="text-2xl sm:text-3xl font-black text-white">
+          <h2 className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">
             <span>الدروس</span>
           </h2>
           <div className="flex-1 h-[1px] bg-gradient-to-l from-transparent via-[#6D5DFC]/60 to-[#6D5DFC]/10" />

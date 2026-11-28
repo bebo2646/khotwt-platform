@@ -151,7 +151,7 @@ export default function ConnectTelegram() {
             <Send className="w-8 h-8 -rotate-45 ml-1 text-sky-400" />
           </div>
           
-          <h1 className="text-2xl sm:text-3xl font-black text-white">
+          <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">
             مساعد خطوتك على Telegram
           </h1>
           
@@ -196,11 +196,11 @@ export default function ConnectTelegram() {
               <CheckCircle2 className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-white">تم ربط حسابك ببوت خطوتك بنجاح! 🎉</h3>
-              <p className="text-xs text-slate-400">
+              <h3 className="text-base font-bold text-[var(--text-color)]">تم ربط حسابك ببوت خطوتك بنجاح! 🎉</h3>
+              <p className="text-xs text-[var(--text-muted)]">
                 مرتبط بمعرف تيليجرام: <span className="text-emerald-400 font-bold" dir="ltr">@{telegramUsername || 'Telegram'}</span>
               </p>
-              <p className="text-[11px] text-slate-500 pt-1">
+              <p className="text-[11px] text-[var(--text-muted)] pt-1">
                 جارٍ توجيهك إلى لوحة التحكم الخاصة بك تلقائياً...
               </p>
             </div>
@@ -219,43 +219,43 @@ export default function ConnectTelegram() {
             
             {/* Value cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex flex-col items-center text-center space-y-2">
+              <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex flex-col items-center text-center space-y-2">
                 <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center">
                   <Bell className="w-4 h-4" />
                 </div>
-                <h4 className="text-xs font-bold text-slate-200">إشعارات فورية</h4>
-                <p className="text-[10px] text-slate-400 leading-tight">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">إشعارات فورية</h4>
+                <p className="text-[10px] text-[var(--text-muted)] leading-tight">
                   تنبيهات فورية عند اعتماد درجات الامتحانات والدروس الجديدة.
                 </p>
               </div>
 
-              <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex flex-col items-center text-center space-y-2">
+              <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex flex-col items-center text-center space-y-2">
                 <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center">
                   <KeyRound className="w-4 h-4" />
                 </div>
-                <h4 className="text-xs font-bold text-slate-200">استعادة كلمة المرور</h4>
-                <p className="text-[10px] text-slate-400 leading-tight">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">استعادة كلمة المرور</h4>
+                <p className="text-[10px] text-[var(--text-muted)] leading-tight">
                   استرجاع الحساب برقم هاتفك المسجل بضغطة زر دون بريد إلكتروني.
                 </p>
               </div>
 
-              <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex flex-col items-center text-center space-y-2">
+              <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex flex-col items-center text-center space-y-2">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
-                <h4 className="text-xs font-bold text-slate-200">حماية موثقة</h4>
-                <p className="text-[10px] text-slate-400 leading-tight">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">حماية موثقة</h4>
+                <p className="text-[10px] text-[var(--text-muted)] leading-tight">
                   ربط أحادي مشفر يضمن عدم تكرار الحسابات وسرية بياناتك.
                 </p>
               </div>
             </div>
 
             {/* Steps & Live Status */}
-            <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-4 space-y-3 text-xs text-slate-300">
-              <div className="font-bold text-white flex items-center gap-2">
+            <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-4 space-y-3 text-xs text-[var(--text-secondary)]">
+              <div className="font-bold text-[var(--text-color)] flex items-center gap-2">
                 <span>طريقة الربط في ثوانٍ:</span>
               </div>
-              <ol className="list-decimal list-inside space-y-1.5 text-slate-400 text-[11px] leading-relaxed">
+              <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-muted)] text-[11px] leading-relaxed">
                 <li>اضغط على زر «<b>ربط حساب Telegram</b>» بالأسفل.</li>
                 <li>سيفتح لك البوت الرسمي <span className="text-sky-400 font-bold" dir="ltr">@khatwtk_edu_bot</span>.</li>
                 <li>اضغط على زر <b>Start (ابدأ)</b> داخل المحادثة.</li>
@@ -325,10 +325,10 @@ export default function ConnectTelegram() {
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-lg font-black text-white">
+              <h3 className="text-lg font-black text-[var(--text-color)]">
                 هل أنت متأكد من تخطي ربط Telegram؟
               </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 ربط البوت خطوة أساسية لضمان أمان حسابك وتلقي إشعارات درجاتك ومواعيد الامتحانات. 
                 <br /><br />
                 <span className="text-rose-400 font-bold">⚠️ تنبيه:</span> إذا نسيت كلمة المرور لاحقاً، فلن تتمكن من استعادتها برقم هاتفك دون ربط هذا البوت مسبقاً.

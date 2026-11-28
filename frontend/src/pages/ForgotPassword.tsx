@@ -31,51 +31,51 @@ export default function ForgotPassword() {
             <Lock className="w-8 h-8 text-sky-400" />
           </div>
           
-          <h1 className="text-2xl sm:text-3xl font-black text-white">
+          <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">
             استعادة كلمة المرور
           </h1>
           
-          <p className="text-xs sm:text-sm text-slate-400 font-light max-w-md leading-relaxed">
+          <p className="text-xs sm:text-sm text-[var(--text-muted)] font-light max-w-md leading-relaxed">
             حرصاً على أمان بياناتك، تتم استعادة الحساب عبر التحقق الموثق برقم هاتفك المسجل من خلال <span className="text-sky-400 font-bold">بوت خطوتك الرسمي</span>.
           </p>
         </div>
 
         {/* Step by Step Guide */}
         <div className="space-y-4">
-          <h3 className="text-xs font-bold text-slate-300">خطوات الاستعادة السريعة:</h3>
+          <h3 className="text-xs font-bold text-[var(--text-secondary)]">خطوات الاستعادة السريعة:</h3>
           
           <div className="space-y-3">
-            <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex items-start gap-3">
+            <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex items-start gap-3">
               <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                 1
               </div>
               <div className="space-y-0.5">
-                <h4 className="text-xs font-bold text-white">افتح بوت خطوتك</h4>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">افتح بوت خطوتك</h4>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   اضغط على الزر بالأسفل لفتح المحادثة الرسمية للبوت <span className="text-sky-400 font-bold" dir="ltr">@{botUsername}</span> واضغط <b>Start</b>.
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex items-start gap-3">
+            <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex items-start gap-3">
               <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                 2
               </div>
               <div className="space-y-0.5">
-                <h4 className="text-xs font-bold text-white">شارك رقم هاتفك المسجل</h4>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">شارك رقم هاتفك المسجل</h4>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   اضغط على زر «<b>📱 مشاركة رقم هاتفي للتحقق</b>» داخل تيليجرام لمطابقته مع حسابك بأمان وموثوقية.
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 bg-slate-900/50 border border-slate-800 rounded-2xl flex items-start gap-3">
+            <div className="p-3.5 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl flex items-start gap-3">
               <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                 3
               </div>
               <div className="space-y-0.5">
-                <h4 className="text-xs font-bold text-white">عيّن كلمة المرور الجديدة</h4>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
+                <h4 className="text-xs font-bold text-[var(--text-color)]">عيّن كلمة المرور الجديدة</h4>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   ستصلك رسالة فورية برابط سري صالح لمرة واحدة لمدة 15 دقيقة لتعيين كلمة مرور جديدة لحسابك.
                 </p>
               </div>

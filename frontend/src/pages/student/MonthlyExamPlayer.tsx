@@ -613,7 +613,7 @@ export default function MonthlyExamPlayer() {
           }`}>
             <Clock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-black text-white">
+          <h2 className="text-xl font-black text-[var(--text-color)]">
             {isNotStarted ? 'الامتحان غير متاح بعد' : 'انتهت فترة إتاحة الامتحان'}
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
@@ -644,7 +644,7 @@ export default function MonthlyExamPlayer() {
           <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-black text-white">تم إنهاء الامتحان تلقائياً</h2>
+          <h2 className="text-xl font-black text-[var(--text-color)]">تم إنهاء الامتحان تلقائياً</h2>
           <p className="text-xs text-rose-300 leading-relaxed">
             {terminationMessage || 'لقد تم إنهاء محاولتك وتجميدها بسبب رصد مخالفات متكررة لنظام المراقبة والأمان (مثل مغادرة شاشة الامتحان أو محاولة النسخ).'}
           </p>
@@ -684,7 +684,7 @@ export default function MonthlyExamPlayer() {
               <FileText className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-white truncate max-w-[150px] sm:max-w-xs md:max-w-sm">
+              <h1 className="text-xs sm:text-sm font-black text-[var(--text-color)] truncate max-w-[150px] sm:max-w-xs md:max-w-sm">
                 {exam?.title}
               </h1>
               <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-400">
@@ -1006,7 +1006,7 @@ export default function MonthlyExamPlayer() {
               className="bg-brand-card border border-[var(--border-color)] rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-6 text-right font-sans"
             >
               <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-4">
-                <h3 className="text-base sm:text-lg font-black text-white">تأكيد تسليم الامتحان</h3>
+                <h3 className="text-base sm:text-lg font-black text-[var(--text-color)]">تأكيد تسليم الامتحان</h3>
                 <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20 font-mono">
                   {answeredCount} / {totalQuestions} تم حلها
                 </span>

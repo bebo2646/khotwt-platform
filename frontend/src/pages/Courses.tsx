@@ -403,7 +403,7 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
                     <span>{group.title.split(' ')[0]} </span>
                     <span className="text-[#40c9ff]">{group.title.split(' ').slice(1).join(' ')}</span>
                   </h2>
-                  <span className="px-3 py-0.5 rounded-full bg-[#1a1e3f] text-[#a99bff] text-xs font-black">
+                  <span className="px-3 py-0.5 rounded-full bg-[var(--card-inner-bg)] text-[var(--accent-color)] border border-[var(--border-color)] text-xs font-black">
                     {toArabicNumerals(group.courses.length)} {group.courses.length === 1 ? 'كورس' : group.courses.length === 2 ? 'كورسين' : 'كورسات'}
                   </span>
                   <div className="flex-1 h-[1px] bg-gradient-to-l from-transparent via-[#6D5DFC]/60 to-[#6D5DFC]/10" />
@@ -447,11 +447,11 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
           /* Filtered Single Grid */
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-1.5">
+              <h2 className="text-xl sm:text-2xl font-black text-[var(--text-color)] flex items-center gap-1.5">
                 <span>كورسات </span>
                 <span className="text-[#40c9ff]">{activeCategoryTitle}</span>
               </h2>
-              <span className="px-3 py-0.5 rounded-full bg-[#1a1e3f] text-[#a99bff] text-xs font-black">
+              <span className="px-3 py-0.5 rounded-full bg-[var(--card-inner-bg)] text-[var(--accent-color)] border border-[var(--border-color)] text-xs font-black">
                 {toArabicNumerals(courses.length)} {courses.length === 1 ? 'كورس' : courses.length === 2 ? 'كورسين' : 'كورسات'}
               </span>
               <div className="flex-1 h-[1px] bg-gradient-to-l from-transparent via-[#6D5DFC]/60 to-[#6D5DFC]/10" />

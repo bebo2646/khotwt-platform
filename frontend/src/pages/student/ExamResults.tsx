@@ -387,7 +387,7 @@ export default function ExamResults({ overrideExamId }: ExamResultsProps = {}) {
                       <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto text-xl">
                         🔒
                       </div>
-                      <h4 className="text-base font-black text-white">نموذج الإجابات محجوب</h4>
+                      <h4 className="text-base font-black text-[var(--text-color)]">نموذج الإجابات محجوب</h4>
                       <p className="text-xs text-rose-200 max-w-md mx-auto leading-relaxed">
                         تم حجب تفاصيل ونموذج الإجابات الصحيحة نظراً لإنهاء هذا الامتحان بقرار من نظام مراقبة الغش والأمان. يحق لمعلم المادة فقط مراجعة تقرير المخالفات وإلغاء القفل.
                       </p>
@@ -397,7 +397,7 @@ export default function ExamResults({ overrideExamId }: ExamResultsProps = {}) {
                       <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 flex items-center justify-center mx-auto text-xl">
                         🔒
                       </div>
-                      <h4 className="text-base font-black text-white">مراجعة الإجابات محجوبة</h4>
+                      <h4 className="text-base font-black text-[var(--text-color)]">مراجعة الإجابات محجوبة</h4>
                       <p className="text-xs text-indigo-200 max-w-md mx-auto leading-relaxed">
                         قام معلم المادة بحجب مراجعة الإجابات والحلول النموذجية لهذا التقييم.
                       </p>

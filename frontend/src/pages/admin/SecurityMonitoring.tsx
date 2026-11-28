@@ -253,7 +253,7 @@ export default function SecurityMonitoring() {
             <span className="text-xs font-bold">الأحداث اليوم</span>
             <Terminal className="w-4 h-4 text-blue-400" />
           </div>
-          <div className="text-2xl font-black text-white">{stats?.events_today_count ?? 0}</div>
+          <div className="text-2xl font-black text-[var(--text-color)]">{stats?.events_today_count ?? 0}</div>
         </div>
 
         {/* Unauthorized (401/403) */}
@@ -523,7 +523,7 @@ export default function SecurityMonitoring() {
                     <td className="p-3">
                       {evt.user ? (
                         <div>
-                          <span className="font-bold text-white block">{evt.user.name}</span>
+                          <span className="font-bold text-[var(--text-color)] block">{evt.user.name}</span>
                           <span className="text-[10px] text-slate-400">{evt.user.email}</span>
                         </div>
                       ) : (
@@ -606,7 +606,7 @@ export default function SecurityMonitoring() {
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div className="flex items-center gap-2">
                 {getSeverityBadge(selectedEvent.severity)}
-                <h3 className="text-base font-black text-white">تفاصيل الحدث الأمني #{selectedEvent.id}</h3>
+                <h3 className="text-base font-black text-[var(--text-color)]">تفاصيل الحدث الأمني #{selectedEvent.id}</h3>
               </div>
               <button
                 onClick={() => setSelectedEvent(null)}
@@ -619,7 +619,7 @@ export default function SecurityMonitoring() {
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-slate-500 font-bold block">نوع الحدث:</span>
-                <span className="font-mono text-white font-bold">{selectedEvent.event_type}</span>
+                <span className="font-mono text-[var(--text-color)] font-bold">{selectedEvent.event_type}</span>
               </div>
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-slate-500 font-bold block">حالة الاستجابة (Status):</span>
@@ -627,11 +627,11 @@ export default function SecurityMonitoring() {
               </div>
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-slate-500 font-bold block">عنوان IP:</span>
-                <span className="font-mono text-white font-bold">{selectedEvent.ip_address}</span>
+                <span className="font-mono text-[var(--text-color)] font-bold">{selectedEvent.ip_address}</span>
               </div>
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-slate-500 font-bold block">المسار المطلوب:</span>
-                <span className="font-mono text-white truncate block">{selectedEvent.path}</span>
+                <span className="font-mono text-[var(--text-color)] truncate block">{selectedEvent.path}</span>
               </div>
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 space-y-1 col-span-2">
                 <span className="text-slate-500 font-bold block">Request Correlation ID:</span>

@@ -124,13 +124,13 @@ export default function Teachers() {
         
         {/* 1. Centered Page Header with Gradient Text */}
         <div className="text-center space-y-3 pt-2">
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white">
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-[var(--text-color)]">
             <span>معلمو </span>
             <span className="bg-gradient-to-r from-[#6D5DFC] to-[#40c9ff] bg-clip-text text-transparent">
               المنصة
             </span>
           </h1>
-          <p className="text-sm sm:text-base text-[#8b90b8] font-medium max-w-xl mx-auto">
+          <p className="text-sm sm:text-base text-[var(--text-muted)] font-medium max-w-xl mx-auto">
             نخبة من أفضل المعلمين في كل المجالات.. اختار اللي يناسبك وابدأ معاه
           </p>
         </div>

@@ -29,8 +29,8 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload
     return (
-      <div className="bg-[#111827] border border-[#1F2937] p-4 rounded-2xl shadow-xl text-right text-xs space-y-1.5" dir="rtl">
-        <p className="font-black text-slate-200">الشهر: {label}</p>
+      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl text-right text-xs space-y-1.5" dir="rtl">
+        <p className="font-black text-[var(--text-color)]">الشهر: {label}</p>
         <p className="font-bold text-brand-success">الإيراد: {data.revenue.toFixed(2)} ج.م</p>
         <p className="font-bold text-indigo-400">الاشتراكات: {data.subscriptions} طالب</p>
       </div>
@@ -43,8 +43,8 @@ const GrowthTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload
     return (
-      <div className="bg-[#111827] border border-[#1F2937] p-4 rounded-2xl shadow-xl text-right text-xs space-y-1.5" dir="rtl">
-        <p className="font-black text-slate-200">الشهر: {label}</p>
+      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl text-right text-xs space-y-1.5" dir="rtl">
+        <p className="font-black text-[var(--text-color)]">الشهر: {label}</p>
         <p className="font-bold text-indigo-400">الاشتراكات الجديدة: {data.subscriptions} طالب</p>
         <p className={`font-bold ${data.growth >= 0 ? 'text-brand-success' : 'text-rose-500'}`}>
           معدل النمو: {data.growth >= 0 ? '+' : ''}{data.growth}%
@@ -59,8 +59,8 @@ const PieTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload
     return (
-      <div className="bg-[#111827] border border-[#1F2937] p-4 rounded-2xl shadow-xl text-right text-xs" dir="rtl">
-        <p className="font-black text-slate-200">{data.name}</p>
+      <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl text-right text-xs" dir="rtl">
+        <p className="font-black text-[var(--text-color)]">{data.name}</p>
         <p className="font-bold text-indigo-400 mt-1">الطلاب المشتركون: {data.value} طالب</p>
       </div>
     )

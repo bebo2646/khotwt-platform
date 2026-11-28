@@ -370,7 +370,7 @@ export default function MonthlyExamsManagement() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)] flex items-center gap-3">
             <Award className="w-8 h-8 text-indigo-500" />
             <span>إدارة الامتحانات الشهرية ومتابعة النتائج</span>
           </h1>
@@ -395,7 +395,7 @@ export default function MonthlyExamsManagement() {
             <FileText className="w-4 h-4 text-indigo-400" />
             <span>إجمالي الامتحانات الشهرية</span>
           </div>
-          <div className="text-2xl font-black text-white">{totalExamsCount}</div>
+          <div className="text-2xl font-black text-[var(--text-color)]">{totalExamsCount}</div>
         </div>
         <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-5 shadow-lg space-y-2">
           <div className="text-xs text-slate-400 font-bold flex items-center gap-1.5">
@@ -606,7 +606,7 @@ export default function MonthlyExamsManagement() {
                       {formatGradeName(selectedExamForAttempts.grade)} • {formatSubjectName(selectedExamForAttempts.subject)}
                     </span>
                   </div>
-                  <h3 className="text-xl font-black text-white flex items-center gap-2">
+                  <h3 className="text-xl font-black text-[var(--text-color)] flex items-center gap-2">
                     <Users className="w-5 h-5 text-indigo-400" />
                     <span>نتائج ومحاولات الطلاب: {selectedExamForAttempts.title}</span>
                   </h3>
@@ -637,7 +637,7 @@ export default function MonthlyExamsManagement() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
                 <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 space-y-1">
                   <div className="text-[11px] text-slate-400 font-bold">إجمالي المحاولات</div>
-                  <div className="text-xl font-black text-white">{attemptsList.length}</div>
+                  <div className="text-xl font-black text-[var(--text-color)]">{attemptsList.length}</div>
                 </div>
                 <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 space-y-1">
                   <div className="text-[11px] text-slate-400 font-bold">المحاولات الناجحة</div>
@@ -731,7 +731,7 @@ export default function MonthlyExamsManagement() {
                         return (
                           <tr key={att.id} className="hover:bg-slate-800/30 transition-colors">
                             <td className="p-3.5 font-bold">
-                              <div className="text-white font-black">{att.student?.name || 'طالب غير معروف'}</div>
+                              <div className="text-[var(--text-color)] font-black">{att.student?.name || 'طالب غير معروف'}</div>
                               <div className="text-[10px] text-slate-400 font-normal">
                                 {att.student?.phone ? `هاتف: ${att.student.phone}` : att.student?.email}
                               </div>
@@ -935,11 +935,11 @@ export default function MonthlyExamsManagement() {
             >
               <div className="flex items-center gap-3 text-rose-400">
                 <AlertCircle className="w-6 h-6" />
-                <h3 className="text-lg font-black text-white">تأكيد حذف الامتحان الشهري</h3>
+                <h3 className="text-lg font-black text-[var(--text-color)]">تأكيد حذف الامتحان الشهري</h3>
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                هل أنت متأكد من رغبتك في حذف <span className="font-bold text-white">"{deleteTarget.title}"</span>؟ إذا كان هناك طلاب قد أجروا الامتحان مسبقاً، سيتم تعطيله وإخفاؤه للحفاظ على سجلات النتائج.
+                هل أنت متأكد من رغبتك في حذف <span className="font-bold text-[var(--text-color)]">"{deleteTarget.title}"</span>؟ إذا كان هناك طلاب قد أجروا الامتحان مسبقاً، سيتم تعطيله وإخفاؤه للحفاظ على سجلات النتائج.
               </p>
 
               <div className="flex gap-3 pt-2">

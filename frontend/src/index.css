@@ -967,15 +967,10 @@ html, body {
 }
 
 /* Card Padding, radius & shadows */
-.bg-brand-card, [class*="bg-brand-card"], .bg-\[var\(--card-bg\)\], .bg-card-bg {
-  padding: 24px !important;
-  border-radius: 20px !important;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3) !important;
-}
-
-[data-teacher-id],
-[data-course-id] {
-  padding: 0 !important;
+.bg-brand-card {
+  padding: 24px;
+  border-radius: 20px;
+  box-shadow: var(--card-shadow);
 }
 
 /* Spacing and gap consistency */

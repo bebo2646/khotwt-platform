@@ -1395,7 +1395,7 @@ export default function StudentActivity() {
                                 }`}>
                                   {sec.severity}
                                 </span>
-                                <span className="font-mono font-bold text-white">{sec.event_type}</span>
+                                <span className="font-mono font-bold text-[var(--text-color)]">{sec.event_type}</span>
                                 <span className="text-slate-500 font-mono">Status: {sec.status_code}</span>
                               </div>
                               <p className="text-slate-300">{sec.description || 'طلب مشبوه مسجل'}</p>

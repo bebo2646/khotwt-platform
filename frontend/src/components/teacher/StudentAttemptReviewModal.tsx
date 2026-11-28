@@ -350,7 +350,7 @@ export function StudentAttemptReviewModal({
                   <User className="w-3.5 h-3.5" />
                   <span>طالب:</span>
                 </span>
-                <span className="text-white font-bold text-sm">
+                <span className="text-[var(--text-color)] font-bold text-sm">
                   {reviewData?.student?.name || 'جاري التحميل...'}
                 </span>
                 {reviewData?.student?.phone && (
@@ -365,7 +365,7 @@ export function StudentAttemptReviewModal({
                 )}
               </div>
 
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+              <h2 className="text-base sm:text-lg font-black text-[var(--text-color)] flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-brand-primary shrink-0" />
                 <span>{reviewData?.exam?.title || 'مراجعة وتصحيح حلول الطالب'}</span>
               </h2>
@@ -487,7 +487,7 @@ export function StudentAttemptReviewModal({
                         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-xs text-slate-300">
                           <span className="font-bold">المحاولة الحالية: #{reviewData.attempt.id}</span>
                           <span>•</span>
-                          <span className="font-bold text-white">
+                          <span className="font-bold text-[var(--text-color)]">
                             {isCheater ? (
                               <span className="text-rose-400">ملغاة لمخالفة المراقبة</span>
                             ) : isGraded ? (
@@ -656,7 +656,7 @@ export function StudentAttemptReviewModal({
                           {/* Question Top Header */}
                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-2.5">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-black text-white">سؤال {idx + 1}</span>
+                              <span className="text-xs font-black text-[var(--text-color)]">سؤال {idx + 1}</span>
                               <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-bold">
                                 {isMcq ? 'اختيار من متعدد' : isTf ? 'صواب وخطأ' : 'سؤال مقالي'}
                               </span>
@@ -888,7 +888,7 @@ export function StudentAttemptReviewModal({
                     ------------------------------------------------------------- */}
                 {!isMonthlyExam && (
                   <form onSubmit={handleSaveGrade} className="p-5 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-4">
-                    <h3 className="font-black text-sm text-white flex items-center gap-2">
+                    <h3 className="font-black text-sm text-[var(--text-color)] flex items-center gap-2">
                       <Award className="w-4 h-4 text-brand-primary" />
                       <span>اعتماد ورصد درجة المحاولة:</span>
                     </h3>

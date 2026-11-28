@@ -758,8 +758,8 @@ export default function Home() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h4 className="text-xs font-bold truncate text-white">{t.name}</h4>
-                          <span className="text-[10px] text-[#8b90b8] block truncate">{t.subject}</span>
+                          <h4 className={`text-xs font-bold truncate ${isActive ? 'text-white' : 'text-[var(--text-color)]'}`}>{t.name}</h4>
+                          <span className={`text-[10px] block truncate ${isActive ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>{t.subject}</span>
                         </div>
                       </button>
                     )
@@ -773,14 +773,14 @@ export default function Home() {
           {filterLoading && (
             <div className="py-8 flex justify-center items-center gap-3">
               <div className="w-5 h-5 border-2 border-[#6D5DFC] border-t-transparent rounded-full animate-spin"></div>
-              <span className="text-xs font-bold text-[#8b90b8]">جاري تجميع الكورسات والمحاضرات...</span>
+              <span className="text-xs font-bold text-[var(--text-muted)]">جاري تجميع الكورسات والمحاضرات...</span>
             </div>
           )}
 
           {/* Filtered Results Grid */}
           {!filterLoading && safeFilterResults.length > 0 && (
-            <div className="space-y-4 pt-6 border-t border-white/10">
-              <h3 className="text-base font-black flex items-center gap-2 text-white">
+            <div className="space-y-4 pt-6 border-t border-[var(--border-color)]">
+              <h3 className="text-base font-black flex items-center gap-2 text-[var(--text-color)]">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 <span>الكورسات والمحتوى المتاح ({toArabicNumerals(safeFilterResults.length)}):</span>
               </h3>

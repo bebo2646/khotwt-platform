@@ -93,7 +93,7 @@ export default function TelegramLinkCard() {
             <Send className="w-5 h-5 -rotate-45 ml-0.5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-[var(--text-color)] flex items-center gap-2">
               مساعد خطوتك على Telegram
               {isLinked && (
                 <span className="text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
@@ -102,7 +102,7 @@ export default function TelegramLinkCard() {
                 </span>
               )}
             </h3>
-            <p className="text-xs text-slate-400 font-light">
+            <p className="text-xs text-[var(--text-secondary)] font-light">
               تلقي إشعارات الدرجات، استعادة كلمة المرور، وخدمات البوت المباشرة
             </p>
           </div>

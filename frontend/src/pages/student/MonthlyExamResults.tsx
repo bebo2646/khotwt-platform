@@ -177,7 +177,7 @@ export default function MonthlyExamResults() {
                   {formatSubjectName(exam.subject)} {exam.month ? `• ${exam.month}` : ''}
                 </span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white">{exam.title}</h1>
+              <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">{exam.title}</h1>
               
               {isTerminated ? (
                 <p className="text-xs sm:text-sm text-rose-300 font-semibold max-w-lg leading-relaxed">
@@ -273,7 +273,7 @@ export default function MonthlyExamResults() {
         {/* Question by Question Review */}
         {canViewAnswers && (showStudentAnswers || showCorrectAnswers) && exam.questions && exam.questions.length > 0 && (
           <div className="space-y-6">
-            <h2 className="text-lg font-black text-white flex items-center gap-2">
+            <h2 className="text-lg font-black text-[var(--text-color)] flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-indigo-400" />
               <span>مراجعة الأسئلة والإجابات</span>
             </h2>
