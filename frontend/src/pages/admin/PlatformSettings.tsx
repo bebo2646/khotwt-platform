@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import API from '../../services/api'
-import { Settings, Shield, Play, Save, ToggleLeft, ToggleRight, Clock } from 'lucide-react'
+import { Settings, Shield, Play, Save, ToggleLeft, ToggleRight, Clock, BookOpen } from 'lucide-react'
 import { useModalStore } from '../../store/modalStore'
 
 interface PlatformSettingsData {
@@ -10,6 +10,8 @@ interface PlatformSettingsData {
   default_max_views: number
   video_threshold_seconds: number
   grace_period_days: number
+  courses_page_heading?: string
+  courses_page_description?: string
 }
 
 export default function PlatformSettings() {
@@ -20,6 +22,8 @@ export default function PlatformSettings() {
     default_max_views: 10,
     video_threshold_seconds: 300,
     grace_period_days: 7,
+    courses_page_heading: 'كورسات منصة خطوتك',
+    courses_page_description: 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
   })
   
   const [loading, setLoading] = useState(true)
@@ -37,6 +41,8 @@ export default function PlatformSettings() {
           default_max_views: parseInt(res.data.default_max_views) || 10,
           video_threshold_seconds: parseInt(res.data.video_threshold_seconds) || 300,
           grace_period_days: res.data.grace_period_days !== undefined && res.data.grace_period_days !== null ? parseInt(res.data.grace_period_days) : 7,
+          courses_page_heading: res.data.courses_page_heading || 'كورسات منصة خطوتك',
+          courses_page_description: res.data.courses_page_description || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
         })
       }
     } catch (err) {
@@ -217,6 +223,42 @@ export default function PlatformSettings() {
               onChange={(e) => handleNumberChange('grace_period_days', e.target.value)}
             />
             <p className="text-[var(--text-secondary)] text-[10px] mt-1">عدد الأيام التي يمكن للمعلم خلالها الاستمرار في استخدام ميزات العرض فقط بعد انتهاء اشتراكه الفعلي قبل حظر خدماته تماماً.</p>
+          </div>
+        </div>
+
+        {/* Group 4: Courses Page Content */}
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-6 shadow-xl space-y-6">
+          <h2 className="text-base font-extrabold text-[var(--text-color)] border-b border-[var(--border-color)] pb-3 flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-indigo-400" />
+            محتوى صفحة الكورسات (Courses Page Content)
+          </h2>
+          
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[var(--text-color)]">عنوان الصفحة الرئيسي (Heading):</label>
+              <input
+                type="text"
+                required
+                className="w-full px-4 py-3 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl text-sm focus:outline-none focus:border-brand-primary text-right"
+                value={settings.courses_page_heading || ''}
+                onChange={(e) => setSettings(prev => ({ ...prev, courses_page_heading: e.target.value }))}
+                placeholder="كورسات منصة خطوتك"
+              />
+              <p className="text-[var(--text-secondary)] text-[10px] mt-1">العنوان الظاهر في أعلى صفحة تصفح الكورسات.</p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[var(--text-color)]">وصف الصفحة (Description):</label>
+              <textarea
+                rows={2}
+                required
+                className="w-full px-4 py-3 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl text-sm focus:outline-none focus:border-brand-primary text-right resize-none"
+                value={settings.courses_page_description || ''}
+                onChange={(e) => setSettings(prev => ({ ...prev, courses_page_description: e.target.value }))}
+                placeholder="اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم"
+              />
+              <p className="text-[var(--text-secondary)] text-[10px] mt-1">النص التوضيحي الذي يظهر أسفل العنوان الرئيسي.</p>
+            </div>
           </div>
         </div>
 

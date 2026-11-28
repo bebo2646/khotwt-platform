@@ -23,9 +23,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   initTheme: () => {
     const savedTheme = localStorage.getItem('elm_theme') as 'dark' | 'light' | null
+    const prefersLight = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
     const root = document.documentElement
     
-    if (savedTheme === 'light') {
+    if (savedTheme === 'light' || (!savedTheme && prefersLight)) {
       root.classList.add('light-theme')
       set({ theme: 'light' })
     } else {

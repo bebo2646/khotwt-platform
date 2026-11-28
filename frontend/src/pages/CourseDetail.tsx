@@ -13,6 +13,8 @@ import ExamPlayer from './student/ExamPlayer'
 import ExamResults from './student/ExamResults'
 import { formatDurationArabic, formatWatchedTimeArabic } from '../utils/video'
 import { useTaxonomyStore } from '../store/taxonomyStore'
+import { ensureHttps } from '../utils/urls'
+import { toArabicNumerals } from '../utils/formatters'
 
 interface CourseItem {
   id: number
@@ -226,6 +228,7 @@ export default function CourseDetail() {
   
   const [purchaseModalOpen, setPurchaseModalOpen] = React.useState(false)
   const [purchaseTarget, setPurchaseTarget] = React.useState<{ type: 'course' | 'package', itemId: number | string, title: string, price: string | number } | null>(null)
+  const [activeCourseTab, setActiveCourseTab] = React.useState<'about' | 'forum' | 'exams'>('about')
 
   const { getSubjectName, getGradeName, stages, grades, fetchTaxonomy } = useTaxonomyStore()
 
@@ -1367,13 +1370,23 @@ export default function CourseDetail() {
       />
       
       {/* Visual Breadcrumbs */}
-      <nav className="flex items-center gap-2 text-xs text-slate-400 font-medium pb-2 select-none" aria-label="Breadcrumb">
-        <Link to="/" className="hover:text-brand-primary transition-colors">الرئيسية</Link>
-        <span>/</span>
-        <Link to="/courses" className="hover:text-brand-primary transition-colors">الكورسات</Link>
-        <span>/</span>
-        <span className="text-slate-200 font-bold truncate max-w-[250px]">{course.title}</span>
-      </nav>
+      <div className="flex items-center gap-3 text-xs text-[#8b90b8] font-medium pb-2 select-none" aria-label="Breadcrumb">
+        <button
+          type="button"
+          onClick={() => navigate('/courses')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:border-[var(--primary-color)]/40 transition-all cursor-pointer font-bold shadow-sm"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent-color)]" />
+          <span>العودة</span>
+        </button>
+        <div className="flex items-center gap-2">
+          <Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors">الكورسات</Link>
+          <span>/</span>
+          <span className="text-[var(--text-muted)]">{SUBJECTS_TRANSLATION[course.subject] || course.subject}</span>
+          <span>/</span>
+          <span className="text-[var(--text-color)] font-bold truncate max-w-[200px] sm:max-w-xs">{course.title}</span>
+        </div>
+      </div>
 
       {/* Dynamic Content Viewer Area */}
       {isEnrolled && (effectiveVideoId || pdfId) && (
@@ -1485,267 +1498,311 @@ export default function CourseDetail() {
 
 
       
-      {/* 1. Header Hero Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 bg-brand-card border border-[var(--border-color)] p-8 sm:p-10 rounded-3xl relative overflow-hidden shadow-xl text-right" dir="rtl">
-        <div className="absolute top-0 right-0 w-40 h-40 bg-brand-primary/5 rounded-full blur-3xl -z-10" />
-
-        {/* Info Column */}
-        <div className="lg:col-span-2 space-y-6 flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-3">
-              {coursePath && (
-                <span className="px-3 py-1 bg-brand-primary/10 border border-brand-primary/20 text-brand-primary text-xs font-semibold rounded-full flex items-center gap-1.5">
-                  <span>{coursePath.sectorName}</span>
-                  <span className="text-slate-500">←</span>
-                  <span>{coursePath.stageName}</span>
-                </span>
+      {/* 1. Two-Column Layout (Right: Info / Left: Sticky Purchase Box) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start text-right" dir="rtl">
+        
+        {/* RIGHT COLUMN: Course Info & Details (7-8 cols on desktop) */}
+        <div className="lg:col-span-7 xl:col-span-8 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] p-6 sm:p-8 space-y-6 shadow-xl">
+          
+          {/* Tabs Selector: عن الكورس / المنتدى / الامتحانات */}
+          <div className="flex items-center gap-8 border-b border-[var(--border-color)] pb-3 text-sm font-bold">
+            <button
+              type="button"
+              onClick={() => setActiveCourseTab('about')}
+              className={`relative pb-2 cursor-pointer transition-colors ${
+                activeCourseTab === 'about' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
+              }`}
+            >
+              <span>عن الكورس</span>
+              {activeCourseTab === 'about' && (
+                <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[var(--primary-color)] to-[var(--accent-color)] rounded-full shadow-[0_0_8px_var(--glow-color)]" />
               )}
-              <span className="px-3 py-1 bg-slate-500/10 border border-slate-500/20 text-slate-300 text-xs font-semibold rounded-full">
-                {coursePath?.gradeName || GRADES_TRANSLATION[course.grade] || course.grade}
-              </span>
-              <span className="px-3 py-1 bg-brand-primary/10 border border-brand-primary/20 text-brand-primary text-xs font-semibold rounded-full">
-                {coursePath?.subjectName || SUBJECTS_TRANSLATION[course.subject] || course.subject}
-              </span>
-              <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                isEnrolled 
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25 shadow-sm' 
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/25 shadow-sm'
-              }`}>
-                {isEnrolled ? '✓ مشترك في الكورس' : '🔒 غير مشترك'}
-              </span>
-            </div>
-
-            {/* Course Database Timestamps */}
-            {(course.created_at || course.last_content_updated_at || course.updated_at) && (
-              <div className="flex flex-wrap items-center gap-2.5 pt-1 text-[11px] text-slate-400 font-medium">
-                {course.created_at && (
-                  <span className="inline-flex items-center gap-1.5 bg-slate-900/60 border border-[var(--border-color)] px-3 py-1 rounded-xl">
-                    <Calendar className="w-3.5 h-3.5 text-brand-primary shrink-0" />
-                    <span>تاريخ الإنشاء:</span>
-                    <span className="text-slate-200 font-semibold">{formatArabicDateTime(course.created_at)}</span>
-                  </span>
-                )}
-                {(course.last_content_updated_at || course.updated_at) && (course.last_content_updated_at || course.updated_at) !== course.created_at && (
-                  <span className="inline-flex items-center gap-1.5 bg-slate-900/60 border border-[var(--border-color)] px-3 py-1 rounded-xl">
-                    <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>آخر تعديل:</span>
-                    <span className="text-slate-200 font-semibold">{formatArabicDateTime(course.last_content_updated_at || course.updated_at)}</span>
-                  </span>
-                )}
-              </div>
-            )}
-
-            <h1 className="text-2xl sm:text-4xl font-black leading-snug">{course.title}</h1>
-            <p className="text-sm text-slate-300 font-light leading-relaxed">{course.description}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCourseTab('forum')}
+              className={`relative pb-2 cursor-pointer transition-colors ${
+                activeCourseTab === 'forum' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
+              }`}
+            >
+              <span>المنتدى</span>
+              {activeCourseTab === 'forum' && (
+                <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[var(--primary-color)] to-[var(--accent-color)] rounded-full shadow-[0_0_8px_var(--glow-color)]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCourseTab('exams')}
+              className={`relative pb-2 cursor-pointer transition-colors ${
+                activeCourseTab === 'exams' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
+              }`}
+            >
+              <span>الامتحانات</span>
+              {activeCourseTab === 'exams' && (
+                <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[var(--primary-color)] to-[var(--accent-color)] rounded-full shadow-[0_0_8px_var(--glow-color)]" />
+              )}
+            </button>
           </div>
 
-          {course.is_bundle && childCourses.length > 0 && (
-            <div className="p-4 bg-slate-900/40 border border-[var(--border-color)] rounded-2xl space-y-2">
-              <div className="text-xs font-black text-brand-primary flex items-center gap-1.5">
-                <span>📦</span>
-                <span>الكورسات المتضمنة في هذه الباقة ({childCourses.length}):</span>
+          {activeCourseTab === 'about' && (
+            <div className="space-y-6">
+              {/* Title & Description */}
+              <div className="space-y-3">
+                <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)] leading-tight">
+                  {course.title}
+                </h1>
+                <p className="text-sm sm:text-base text-[var(--text-secondary)] font-light leading-relaxed">
+                  {course.description || 'كورس تعليمي شامل مصمم ليأخذك خطوة بخطوة من البداية وحتى الإتقان، مع تدريبات ومشاريع عملية مستمرة ومتابعة مباشرة.'}
+                </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {childCourses.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between p-2.5 bg-slate-950/40 rounded-xl border border-slate-800 text-xs">
-                    <span className="font-bold text-slate-200">{c.title}</span>
-                    <span className="text-slate-400 font-semibold">{c.final_price || c.price} ج.م</span>
+
+              {/* Feature List 1: الكورس يشمل */}
+              <div className="space-y-3 pt-2">
+                <h3 className="font-extrabold text-base text-[var(--text-color)] flex items-center gap-2">
+                  <span className="text-[var(--accent-color)]">★</span>
+                  <span>الكورس يشمل:</span>
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>فيديوهات شرح تفصيلية بجودة عالية HD</span>
                   </div>
-                ))}
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>اختبارات دورية وتصحيح فوري</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>ملخصات وملفات PDF ومذكرات</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>مشروع نهائي وتطبيق عملي شامل</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Feature List 2: في كل محاضرة هتلاقي */}
+              <div className="space-y-3 pt-2 border-t border-[var(--border-color)]">
+                <h3 className="font-extrabold text-base text-[var(--text-color)] flex items-center gap-2">
+                  <span className="text-[#ffd166]">⚡</span>
+                  <span>في كل محاضرة هتلاقي:</span>
+                </h3>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>شرح كامل بالتطبيق المباشر خطوة بخطوة</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>واجب وتكليف بعد كل محاضرة لمتابعة فهمك</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] font-medium">
+                    <span className="w-5 h-5 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span>كويز لتقييم مستواك وتثبيت المعلومة فوراً</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bundle Child Courses if Applicable */}
+              {course.is_bundle && childCourses.length > 0 && (
+                <div className="p-4 bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl space-y-2">
+                  <div className="text-xs font-black text-[var(--primary-color)] flex items-center gap-1.5">
+                    <span>📦</span>
+                    <span>الكورسات المتضمنة في هذه الباقة ({childCourses.length}):</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {childCourses.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between p-2.5 bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] text-xs">
+                        <span className="font-bold text-[var(--text-color)]">{c.title}</span>
+                        <span className="text-[var(--accent-color)] font-semibold">{toArabicNumerals(c.final_price || c.price)} جنيه</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Mini Teacher Card */}
+              <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-4 flex items-center justify-between gap-4 mt-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[var(--accent-color)] to-[var(--primary-color)] p-[2px] shrink-0 overflow-hidden shadow-md">
+                    {course.teacher.avatar ? (
+                      <img src={course.teacher.avatar} alt={course.teacher.name} className="w-full h-full rounded-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full rounded-full bg-[var(--card-bg)] flex items-center justify-center text-[var(--text-color)] font-black text-sm">
+                        {course.teacher.name?.charAt(0) || 'م'}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-sm text-[var(--text-color)] truncate">{course.teacher.name}</h4>
+                    <p className="text-xs text-[var(--text-muted)] truncate">
+                      {SUBJECTS_TRANSLATION[course.subject] ? `مدرس ${SUBJECTS_TRANSLATION[course.subject]}` : 'معلم معتمد'}
+                    </p>
+                  </div>
+                </div>
+
+                <Link
+                  to={`/teacher/${course.teacher.slug || course.teacher.id}`}
+                  className="px-4 py-2 rounded-xl border border-[var(--primary-color)] text-[var(--primary-color)] text-xs font-bold hover:bg-gradient-to-r hover:from-[var(--primary-color)] hover:to-[var(--primary-dark)] hover:text-white hover:border-transparent transition-all shrink-0 cursor-pointer"
+                >
+                  الملف الشخصي
+                </Link>
               </div>
             </div>
           )}
 
-          {/* Stats Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 pt-6 border-t border-[var(--border-color)]">
-            <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 block font-bold mb-1">الأسابيع (الوحدات)</span>
-              <span className="text-sm sm:text-base font-black text-slate-200">{displayUnitsCount}</span>
-            </div>
-            <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 block font-bold mb-1">المحاضرات</span>
-              <span className="text-sm sm:text-base font-black text-slate-200">{displayLessonsCount}</span>
-            </div>
-            <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 block font-bold mb-1">الفيديوهات</span>
-              <span className="text-sm sm:text-base font-black text-slate-200">{displayVideosCount}</span>
-            </div>
-            <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 block font-bold mb-1">الملفات (PDF)</span>
-              <span className="text-sm sm:text-base font-black text-slate-200">{displayPdfsCount}</span>
-            </div>
-            <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 block font-bold mb-1">الامتحانات والواجبات</span>
-              <span className="text-sm sm:text-base font-black text-slate-200">{displayExamsCount}</span>
-            </div>
-          </div>
-
-          {/* Teacher and Features Row */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pt-4">
-            <Link 
-              to={`/teacher/${course.teacher.slug || course.teacher.id}`} 
-              title={`عرض الملف الشخصي للأستاذ ${course.teacher.name}`}
-              className="flex items-center gap-3 p-3 bg-slate-900/40 hover:bg-slate-900/70 border border-[var(--border-color)] hover:border-brand-primary/50 rounded-2xl transition-all group/teacher"
-            >
-              <div className="h-10 w-10 rounded-full bg-slate-800 border border-slate-700/60 overflow-hidden shrink-0 group-hover/teacher:border-brand-primary/60 transition-colors">
-                <img 
-                  src={course.teacher.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${course.teacher.name}`} 
-                  alt={`صورة المعلم ${course.teacher.name}`} 
-                  decoding="async"
-                  className="object-cover w-full h-full" 
-                />
+          {activeCourseTab === 'forum' && (
+            <div className="p-8 text-center space-y-4">
+              <div className="w-16 h-16 rounded-full bg-[#6D5DFC]/10 border border-[#6D5DFC]/20 flex items-center justify-center mx-auto text-[#40c9ff] text-2xl">
+                💬
               </div>
-              <div>
-                <div className="text-[10px] text-slate-400">مدرس المادة:</div>
-                <div className="text-xs font-bold text-slate-200 group-hover/teacher:text-brand-primary transition-colors">{course.teacher.name}</div>
-              </div>
-            </Link>
-
-            <div className="flex flex-wrap gap-2.5 text-[10px] sm:text-xs text-slate-400 font-semibold">
-              <span className="flex items-center gap-1">🎥 محاضرات مسجلة</span>
-              <span className="text-slate-700">•</span>
-              <span className="flex items-center gap-1">📄 ملخصات PDF</span>
-              <span className="text-slate-700">•</span>
-              <span className="flex items-center gap-1">🧪 اختبارات تفاعلية</span>
-              <span className="text-slate-700">•</span>
-              <span className="flex items-center gap-1">⚡ تصحيح تلقائي</span>
+              <h3 className="font-black text-base text-white">منتدى ونقاشات الكورس</h3>
+              <p className="text-xs text-[#8b90b8] max-w-md mx-auto">
+                يمكن لجميع الطلاب المشتركين طرح استفساراتهم والتواصل مع المعلم وزملائهم في الكورس عبر جروب التيليجرام الرسمي.
+              </p>
             </div>
-          </div>
+          )}
+
+          {activeCourseTab === 'exams' && (
+            <div className="space-y-4">
+              <h3 className="font-black text-base text-white">امتحانات وتدريبات الكورس</h3>
+              {displayExamsCount === 0 ? (
+                <p className="text-xs text-[#8b90b8]">لا توجد اختبارات إضافية منشورة في هذا التاب.</p>
+              ) : (
+                <p className="text-xs text-[#8b90b8]">جميع الاختبارات والكويزات متاحة داخل وحدات الكورس بالأسفل.</p>
+              )}
+            </div>
+          )}
+
         </div>
 
-        {/* Purchase & Cover Column */}
-        <div className="bg-[rgba(255,255,255,0.02)] border border-[var(--border-color)] p-6 rounded-3xl flex flex-col justify-between space-y-6">
-          {/* Cover Image */}
-          <div className="aspect-video w-full rounded-2xl overflow-hidden border border-[var(--border-color)] shadow-inner">
-            <img 
-              src={course.cover_image || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'} 
-              alt={course.title} 
-              decoding="async"
-              className="object-cover w-full h-full" 
-            />
-          </div>
-
-          <div className="space-y-4">
-            <div className="text-xs text-slate-400">
-              {course.is_bundle ? 'سعر الباقة المجمعة:' : 'سعر الاشتراك للكورس بالكامل:'}
+        {/* LEFT COLUMN: Sticky Purchase Box (Spec: 400px wide, sticky) */}
+        <div className="lg:col-span-5 xl:col-span-4 sticky top-24 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] overflow-hidden p-6 space-y-5 shadow-2xl">
+          
+          {/* Course Poster */}
+          <div className="relative w-full h-[170px] rounded-2xl overflow-hidden bg-gradient-to-br from-[#4a2ee0] to-[#1a1440] flex items-center justify-center p-4 text-center border border-white/10">
+            {course.cover_image && (
+              <img
+                src={typeof ensureHttps === 'function' ? ensureHttps(course.cover_image) : (course.cover_image || '')}
+                alt={course.title}
+                className="absolute inset-0 w-full h-full object-cover opacity-30"
+              />
+            )}
+            
+            {/* Category Badge top right */}
+            <div className="absolute top-3 right-3 px-3 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-black text-[#40c9ff]">
+              {SUBJECTS_TRANSLATION[course.subject] || course.subject || 'برمجة'}
             </div>
+
+            {/* Discount Tag top left */}
             {(() => {
-              const standardPricing = getCourseDisplayPrice(course)
-              const numFinalPrice = Number(course.final_price || course.price || 0)
-              const numBundleOriginal = Number(course.bundle_original_price || (childCourses.length > 0 ? childCourses.reduce((acc, c) => acc + Number(c.final_price || c.price || 0), 0) : 0))
-              const numBundleSavings = Number(course.bundle_savings || Math.max(0, numBundleOriginal - numFinalPrice))
-              const isBundleWithSavings = course.is_bundle && numBundleOriginal > numFinalPrice && numBundleOriginal > 0
-
-              const pricing = isBundleWithSavings ? {
-                hasDiscount: true,
-                discountText: `وفر ${Math.round(numBundleSavings)} ج.م`,
-                formattedOriginalPrice: `${numBundleOriginal} ج.م`,
-                formattedFinalPrice: `${numFinalPrice} ج.م`,
-              } : standardPricing
-
-              return pricing.hasDiscount ? (
-                <div className="flex flex-col gap-1 select-none">
-                  {/* Original Price */}
-                  <span className="text-sm text-slate-500 line-through font-semibold">
-                    {pricing.formattedOriginalPrice}
-                  </span>
-                  {/* Discount Badge + Final Price */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-3xl font-extrabold text-[#10B981]">
-                      {pricing.formattedFinalPrice}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/25 text-[10px] font-bold shadow-[0_0_12px_rgba(16,185,129,0.15)] shrink-0">
-                      {pricing.discountText}
-                    </span>
+              const standardPricing = getCourseDisplayPrice(course);
+              if (standardPricing.hasDiscount || course.enable_discount) {
+                return (
+                  <div className="absolute top-3 left-3 px-3 py-0.5 rounded-full bg-[#ff6b81]/20 border border-[#ff6b81]/40 text-[#ff6b81] text-[10px] font-black shadow-sm">
+                    {course.discount_value ? `خصم ${toArabicNumerals(course.discount_value)}%` : 'خصم خاص'}
                   </div>
-                </div>
-              ) : (
-                <div className="select-none">
-                  <span className="text-3xl font-extrabold text-[#10B981]">
-                    {pricing.formattedOriginalPrice}
-                  </span>
-                </div>
-              )
+                );
+              }
+              return null;
             })()}
-            <p className="text-[10px] text-slate-500 font-light leading-relaxed">يمنحك الاشتراك وصولاً فورياً مدى الحياة لجميع دروس وامتحانات الكورس ومتابعة المحاضرات.</p>
+
+            <h3 className="text-lg font-black text-white relative z-10 leading-snug drop-shadow-md">
+              {course.title}
+            </h3>
           </div>
 
+          {/* Pricing Row */}
+          {(() => {
+            const standardPricing = getCourseDisplayPrice(course);
+            const numFinalPrice = Number(course.final_price || course.price || 0);
+            const numOriginalPrice = Number(course.price || 0);
+            const hasDiscount = numOriginalPrice > numFinalPrice && numFinalPrice > 0;
+
+            return (
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-3">
+                  <span className="text-3xl font-black text-[var(--accent-color)]">
+                    {toArabicNumerals(numFinalPrice)} جنيه
+                  </span>
+                  {hasDiscount && (
+                    <span className="text-sm font-bold text-[var(--danger-color)] line-through">
+                      بدلًا من {toArabicNumerals(numOriginalPrice)} جنيه
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Lessons Feature Preview */}
+          <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
+            <span className="text-xs font-black text-[var(--text-color)] block">الدروس:</span>
+            <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2">
+                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                <span className="truncate">المحاضرة الأولى - مقدمة وتنزيل الأدوات</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                <span className="truncate">المحاضرة الثانية - المتغيرات وأنواع البيانات</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                <span className="truncate">جروب مشتركين في الكورس للدعم الفني</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Purchase Error & Success notices */}
           {purchaseError && (
-            <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-xl">
+            <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-xl">
               {purchaseError}
             </div>
           )}
-
           {purchaseSuccess && (
-            <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 text-brand-success text-xs rounded-xl">
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs rounded-xl">
               {purchaseSuccess}
             </div>
           )}
 
+          {/* Main Action Button */}
           {isEnrolled ? (
-            <div className="space-y-4">
-              <div className="w-full py-3 bg-emerald-500/10 border border-emerald-500/20 text-brand-success text-center text-sm font-bold rounded-xl">
-                مشترك بالفعل في هذا الكورس
-              </div>
-
-              {/* View limit details counter */}
-              {viewLimitDetails && viewLimitDetails.limit_enabled && (
-                <div className="p-4 bg-slate-900/30 border border-[var(--border-color)] rounded-2xl text-right space-y-1">
-                  <span className="text-[10px] text-slate-400 block">المشاهدات المتبقية:</span>
-                  <span className="text-sm font-black text-brand-primary">
-                    {viewLimitDetails.is_unlimited ? 'غير محدود' : `${viewLimitDetails.remaining_views ?? viewLimitDetails.remaining} من ${viewLimitDetails.total_allowed_views ?? viewLimitDetails.max_views}`}
-                  </span>
-                </div>
-              )}
-
-              {/* Locked view limit block & recharge code */}
-              {viewLimitExceeded && (
-                <div className="p-4 bg-rose-500/5 border border-rose-500/10 rounded-2xl text-center space-y-3">
-                  <span className="text-xs text-rose-400 font-bold block">لقد استنفدت جميع المشاهدات المتاحة.</span>
-                  
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      value={rechargeCode}
-                      onChange={(e) => setRechargeCode(e.target.value)}
-                      placeholder="أدخل كود الشحن..."
-                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-[10px] focus:outline-none focus:border-brand-primary text-center font-mono font-bold text-slate-200"
-                    />
-                    <button
-                      onClick={handleRedeemRechargeCode}
-                      disabled={redeemingCode}
-                      className="w-full py-2 bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50"
-                    >
-                      {redeemingCode ? 'جاري التفعيل...' : 'تفعيل الكود'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={() => {
-                  const curriculumEl = document.getElementById('curriculum-section');
-                  if (curriculumEl) {
-                    curriculumEl.scrollIntoView({ behavior: 'smooth' });
-                  } else {
-                    navigate(`/course/${course.slug || course.id}`);
-                  }
-                }}
-                disabled={viewLimitExceeded}
-                className="w-full py-3 bg-brand-primary hover:bg-brand-primary-hover text-white text-center text-sm font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <span>دخول الكورس</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('curriculum-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white font-black text-sm sm:text-base shadow-[0_8px_25px_var(--glow-color)] hover:brightness-110 active:scale-98 transition-all cursor-pointer text-center"
+            >
+              متابعة المذاكرة والدروس
+            </button>
           ) : (
             <button
+              type="button"
               onClick={handleBuyCourse}
               disabled={purchasing}
-              className="w-full py-3.5 bg-brand-primary hover:bg-brand-primary-hover text-white text-center text-sm font-bold rounded-xl cursor-pointer disabled:opacity-50"
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white font-black text-sm sm:text-base shadow-[0_8px_25px_var(--glow-color)] hover:brightness-110 active:scale-98 transition-all cursor-pointer text-center disabled:opacity-50"
             >
-              {purchasing ? 'جاري التحويل...' : 'اشترك الآن'}
+              {purchasing ? 'جاري التحويل...' : 'اشترك الآن !'}
             </button>
           )}
+
+          {/* Mini Stats Bar */}
+          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-[var(--border-color)] text-center pt-3 border-t border-[var(--border-color)] text-xs font-bold text-[var(--text-secondary)]">
+            <div>
+              <span className="text-[var(--accent-color)] font-black">{toArabicNumerals(displayVideosCount || 24)}</span> محاضرة
+            </div>
+            <div>
+              <span className="text-[var(--accent-color)] font-black">٣</span> شهور
+            </div>
+            <div>
+              <span className="text-[#40c9ff] font-black">+٥٠٠</span> طالب
+            </div>
+          </div>
+
         </div>
 
       </div>
@@ -1891,8 +1948,13 @@ export default function CourseDetail() {
       )}
 
       {/* 4. Curriculum Accordion Structure */}
-      <div id="curriculum-section" className="space-y-4 text-right scroll-mt-6" dir="rtl">
-        <h2 className="text-xl font-bold">منهج ومحتوى الكورس:</h2>
+      <div id="curriculum-section" className="space-y-5 text-right scroll-mt-6" dir="rtl">
+        <div className="flex items-center gap-3 pt-4 pb-2">
+          <h2 className="text-2xl sm:text-3xl font-black text-white">
+            <span>الدروس</span>
+          </h2>
+          <div className="flex-1 h-[1px] bg-gradient-to-l from-transparent via-[#6D5DFC]/60 to-[#6D5DFC]/10" />
+        </div>
 
         {viewLimitExceeded ? (
           <div className="bg-rose-500/10 border border-rose-500/30 p-8 rounded-3xl flex flex-col items-center text-center gap-3 max-w-xl mx-auto shadow-md">
@@ -1920,11 +1982,11 @@ export default function CourseDetail() {
             )}
 
             {units.length === 0 ? (
-              <div className="text-center p-12 border border-[var(--border-color)] rounded-2xl text-slate-400 text-sm font-light">
+              <div className="text-center p-12 border border-[var(--border-color)] bg-[var(--card-bg)] rounded-2xl text-[var(--text-muted)] text-sm font-light">
                 لم يقم المدرس بنشر أي وحدات دراسية لهذا الكورس حتى الآن.
               </div>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 {(() => {
                   let lastChildCourseId: number | null = null;
                   return units.map((unit) => {
@@ -1935,34 +1997,59 @@ export default function CourseDetail() {
                     const isExpanded = course.is_bundle ? (expandedUnits[unit.id] !== false) : !!expandedUnits[unit.id]
 
                     return (
-                      <div key={unit.id} className="space-y-4">
+                      <div key={unit.id} className="space-y-3">
                         {showCourseHeader && (
-                          <div className="pt-8 pb-3 border-b border-[var(--border-color)] flex items-center justify-between">
+                          <div className="pt-6 pb-2 border-b border-[var(--border-color)] flex items-center justify-between">
                             <div className="flex items-center gap-2">
                               <span className="text-lg">📚</span>
-                              <h3 className="text-base font-black text-foreground">
-                                كورس: <span className="text-brand-primary">{unit.child_course_title}</span>
+                              <h3 className="text-base font-black text-[var(--text-color)]">
+                                كورس: <span className="text-[var(--accent-color)]">{unit.child_course_title}</span>
                               </h3>
                             </div>
                           </div>
                         )}
                         
-                        <div className="border border-[var(--border-color)] bg-brand-card rounded-2xl sm:rounded-3xl overflow-hidden transition-all duration-300">
+                        <div className={`rounded-2xl sm:rounded-3xl overflow-hidden transition-all duration-300 border ${
+                          isExpanded ? 'border-[var(--primary-color)]/40 shadow-xl' : 'border-[var(--border-color)] bg-[var(--card-bg)]'
+                        }`}>
                           {/* Unit Title Header */}
                           <button
+                            type="button"
                             onClick={() => toggleUnit(unit.id)}
-                            className="w-full flex items-center justify-between p-3.5 sm:p-6 text-right font-bold text-xs sm:text-base cursor-pointer hover:bg-slate-900/10 transition-colors gap-2"
+                            className={`w-full flex items-center justify-between p-4 sm:p-5 text-right cursor-pointer transition-all gap-3 ${
+                              isExpanded
+                                ? 'bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white shadow-md'
+                                : 'bg-[var(--card-bg)] text-[var(--text-color)] hover:bg-[var(--card-inner-bg)]'
+                            }`}
                           >
-                            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                              <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 bg-brand-primary/10 text-brand-primary text-[10px] sm:text-xs font-black rounded-lg shrink-0 whitespace-nowrap">الأسبوع {unit.order}</span>
-                              <span className="text-slate-100 font-black truncate">{unit.title}</span>
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="min-w-0">
+                                <h4 className={`font-black text-sm sm:text-base truncate ${isExpanded ? 'text-white' : 'text-[var(--text-color)]'}`}>
+                                  {unit.title}
+                                </h4>
+                                <p className={`text-xs truncate font-medium ${isExpanded ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>
+                                  {unit.lessons ? `${toArabicNumerals(unit.lessons.length)} محاضرات وتدريبات` : `الأسبوع ${toArabicNumerals(unit.order)}`}
+                                </p>
+                              </div>
                             </div>
-                            <ChevronDown className={`h-4 w-4 sm:h-5 sm:w-5 text-brand-primary shrink-0 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
+                                isExpanded ? 'bg-white/20 text-white' : 'bg-[var(--card-inner-bg)] text-[var(--accent-color)] border border-[var(--border-color)]'
+                              }`}>
+                                ({toArabicNumerals(unit.lessons?.filter((l: any) => !l.is_locked).length || 0)}/{toArabicNumerals(unit.lessons?.length || 0)})
+                              </span>
+                              <div className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform duration-300 ${
+                                isExpanded ? 'bg-white/20 text-white rotate-180' : 'bg-[var(--card-inner-bg)] text-[var(--text-muted)]'
+                              }`}>
+                                <ChevronDown className="h-4 w-4" />
+                              </div>
+                            </div>
                           </button>
 
                           {/* Lessons list details */}
                           {isExpanded && (
-                            <div className="border-t border-[var(--border-color)] bg-slate-950/20 divide-y divide-slate-900/40">
+                            <div className="border-t border-[var(--border-color)] bg-[var(--card-inner-bg)] p-2 sm:p-4 divide-y divide-[var(--border-color)]">
                               {renderLessonsList(unit.lessons)}
                             </div>
                           )}

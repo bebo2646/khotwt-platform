@@ -23,12 +23,17 @@ class TaxonomyController extends Controller
         $stages = AcademicStage::active()->with(['activeGrades', 'activeSubjects'])->get();
         $grades = AcademicGrade::active()->with(['stage', 'activeSubjects'])->get();
         $subjects = AcademicSubject::active()->with(['stage', 'grade'])->get();
+        $settings = \App\Models\PlatformSetting::first();
 
         return response()->json([
             'departments' => $departments,
             'stages' => $stages,
             'grades' => $grades,
             'subjects' => $subjects,
+            'page_content' => [
+                'courses_heading' => $settings ? ($settings->courses_page_heading ?: 'كورسات منصة خطوتك') : 'كورسات منصة خطوتك',
+                'courses_description' => $settings ? ($settings->courses_page_description ?: 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم') : 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
+            ],
         ]);
     }
 

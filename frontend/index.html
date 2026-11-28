@@ -28,6 +28,21 @@
     <meta name="apple-mobile-web-app-title" content="خطوتك" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Immediate Theme Initialization (Eliminates Flash of Wrong Theme) -->
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('elm_theme');
+          var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+          if (saved === 'light' || (!saved && prefersLight)) {
+            document.documentElement.classList.add('light-theme');
+          } else {
+            document.documentElement.classList.remove('light-theme');
+          }
+        } catch (e) {}
+      })();
+    </script>
     
     <!-- Open Graph Tags -->
     <meta property="og:title" content="خطوتك | أول خطوة في طريق النجاح" />

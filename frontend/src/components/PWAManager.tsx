@@ -107,14 +107,26 @@ export default function PWAManager() {
 
   // 3. Service Worker Registration & Update Detection
   useEffect(() => {
+    // In development mode, do not register service worker to prevent conflicts with Vite HMR
+    if (import.meta.env.DEV) {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          for (const reg of regs) {
+            reg.unregister()
+          }
+        })
+      }
+      return
+    }
+
     if ('serviceWorker' in navigator) {
-      // Register service worker in production builds or standard dev configurations
+      // Check if there was already an active controller when the page loaded.
+      // If there was no controller, this is the initial registration - DO NOT RELOAD.
+      const hadController = !!navigator.serviceWorker.controller
+
       navigator.serviceWorker.register('/sw.js')
         .then((reg) => {
           setSwRegistration(reg)
-          if (import.meta.env.DEV) {
-            console.log('[PWA] Service Worker registered successfully')
-          }
 
           // Architecture ready for future push notifications
           preparePushNotifications(reg)
@@ -135,14 +147,20 @@ export default function PWAManager() {
           console.error('[PWA] Service Worker registration failed:', err)
         })
 
-      // Reload the page when active service worker changes
+      // Reload the page only when active service worker changes on an ACTUAL UPDATE
       let refreshing = false
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!refreshing) {
+      const handleControllerChange = () => {
+        if (!refreshing && hadController) {
           refreshing = true
           window.location.reload()
         }
-      })
+      }
+
+      navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange)
+
+      return () => {
+        navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange)
+      }
     }
   }, [])
 

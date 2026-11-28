@@ -287,3 +287,25 @@ export function formatExamDuration(
 
   return null
 }
+
+/**
+ * Converts Western digits (0-9) to Eastern Arabic digits (٠-٩).
+ */
+export function toArabicNumerals(val: string | number | undefined | null): string {
+  if (val === undefined || val === null) return ''
+  const str = String(val)
+  return str.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[parseInt(d, 10)])
+}
+
+/**
+ * Formats a currency amount in Egyptian Pounds with Eastern Arabic numerals.
+ * e.g., 250 -> '٢٥٠ جنيه'
+ */
+export function formatEgp(amount: number | string | undefined | null): string {
+  if (amount === undefined || amount === null) return ''
+  const num = typeof amount === 'string' ? parseFloat(amount) : amount
+  if (isNaN(num)) return `${toArabicNumerals(amount)} جنيه`
+  const formatted = num % 1 === 0 ? num.toString() : num.toFixed(1)
+  return `${toArabicNumerals(formatted)} جنيه`
+}
+

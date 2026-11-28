@@ -2407,6 +2407,8 @@ class AdminController extends Controller
             'default_max_views' => 'required|integer|min:1',
             'video_threshold_seconds' => 'required|integer|min:5',
             'grace_period_days' => 'required|integer|min:0',
+            'courses_page_heading' => 'nullable|string|max:255',
+            'courses_page_description' => 'nullable|string',
         ]);
 
         $settings = \App\Models\PlatformSetting::first();
@@ -2420,6 +2422,12 @@ class AdminController extends Controller
         $settings->default_max_views = $request->default_max_views;
         $settings->video_threshold_seconds = $request->video_threshold_seconds;
         $settings->grace_period_days = $request->grace_period_days;
+        if ($request->has('courses_page_heading')) {
+            $settings->courses_page_heading = $request->courses_page_heading;
+        }
+        if ($request->has('courses_page_description')) {
+            $settings->courses_page_description = $request->courses_page_description;
+        }
         $settings->save();
 
         \App\Models\AdminActivityLog::create([

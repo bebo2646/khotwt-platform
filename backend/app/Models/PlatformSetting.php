@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
     'default_max_views',
     'video_threshold_seconds',
     'grace_period_days',
+    'courses_page_heading',
+    'courses_page_description',
 ])]
 class PlatformSetting extends Model
 {

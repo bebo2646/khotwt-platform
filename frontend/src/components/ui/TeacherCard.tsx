@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { ensureHttps } from '../../utils/urls'
+import { toArabicNumerals } from '../../utils/formatters'
 
 export interface TeacherCardProps {
   id: number
@@ -14,6 +15,8 @@ export interface TeacherCardProps {
   slug?: string
   teaching_mode?: string
   className?: string
+  isTopRated?: boolean
+  rating?: number
 }
 
 const SUBJECTS_TRANSLATION: Record<string, string> = {
@@ -32,15 +35,28 @@ const SUBJECTS_TRANSLATION: Record<string, string> = {
   philosophy: 'الفلسفة والمنطق',
   psychology: 'علم النفس والاجتماع',
   geology: 'الجيولوجيا',
+  programming: 'البرمجة',
+  tech: 'تكنولوجيا',
+  business: 'تجارة وأعمال',
+  design: 'تصميم',
+  languages: 'لغات',
 }
 
-function getTeacherInitials(name: string): string {
+const GRADIENT_PALETTES = [
+  'from-[#40c9ff] to-[#6D5DFC]',
+  'from-[#6D5DFC] to-[#a855f7]',
+  'from-[#3ddc97] to-[#0ea5e9]',
+  'from-[#f59e0b] to-[#ef4444]',
+  'from-[#ec4899] to-[#8b5cf6]',
+  'from-[#06b6d4] to-[#3b82f6]',
+  'from-[#10b981] to-[#6366f1]',
+  'from-[#f43f5e] to-[#fb923c]',
+]
+
+function getInitialLetter(name: string): string {
   if (!name) return 'م'
-  const clean = name.replace(/^(أستاذة?|دكتور(?:ة)?|مستر|مس|باشمهندس|مهندس(?:ة)?|أ\.|د\.|م\.)\s+/i, '').trim()
-  const parts = clean.split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return name.slice(0, 2)
-  if (parts.length === 1) return parts[0].slice(0, 2)
-  return `${parts[0][0]} ${parts[1][0]}`
+  const cleaned = name.replace(/^(أستاذة?|دكتور(?:ة)?|مستر|مس|باشمهندس|مهندس(?:ة)?|أ\s*\/|د\s*\/|م\s*\/|أ\.|د\.|م\.)\s*/i, '').trim()
+  return cleaned ? cleaned[0] : name[0] || 'م'
 }
 
 export default function TeacherCard({
@@ -55,189 +71,106 @@ export default function TeacherCard({
   slug,
   teaching_mode,
   className = '',
+  isTopRated = false,
+  rating,
 }: TeacherCardProps) {
-  const [imageError, setImageError] = React.useState(false)
+  const [imgError, setImgError] = React.useState(false)
   const hasAvatar = Boolean(avatar && typeof avatar === 'string' && avatar.trim().length > 0)
-  const showRealImage = hasAvatar && !imageError
+  const showImage = hasAvatar && !imgError
+
+  const palette = GRADIENT_PALETTES[Math.abs(id || 0) % GRADIENT_PALETTES.length]
+  const initialLetter = getInitialLetter(name)
 
   const displaySubject = subject
-    ? subject.split(',').map((s) => SUBJECTS_TRANSLATION[s.trim()] || s.trim()).join(' و ')
-    : ''
+    ? subject.split(',').map((s) => SUBJECTS_TRANSLATION[s.trim()] || s.trim()).join(' • ')
+    : 'معلم معتمد'
 
-  let teachingModeBadge = null
-  if (teaching_mode === 'online') {
-    teachingModeBadge = (
-      <span
-        style={{
-          backgroundColor: 'var(--teacher-badge-online-bg)',
-          color: 'var(--teacher-badge-online-text)',
-          borderColor: 'var(--teacher-badge-online-border)',
-        }}
-        className="teacher-theme-transition absolute top-3.5 right-3.5 px-3 py-1 border text-[11px] font-black rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-md z-10"
-      >
-        <span
-          style={{ backgroundColor: 'var(--teacher-badge-online-pulse)' }}
-          className="w-2 h-2 rounded-full animate-pulse"
-        />
-        <span>أونلاين</span>
-      </span>
-    )
-  } else if (teaching_mode === 'center') {
-    teachingModeBadge = (
-      <span
-        style={{
-          backgroundColor: 'var(--teacher-badge-center-bg)',
-          color: 'var(--teacher-badge-center-text)',
-          borderColor: 'var(--teacher-badge-center-border)',
-        }}
-        className="teacher-theme-transition absolute top-3.5 right-3.5 px-3 py-1 border text-[11px] font-black rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-md z-10"
-      >
-        <span>🏫</span>
-        <span>سنتر</span>
-      </span>
-    )
-  } else if (teaching_mode === 'both') {
-    teachingModeBadge = (
-      <span
-        style={{
-          backgroundColor: 'var(--teacher-badge-both-bg)',
-          color: 'var(--teacher-badge-both-text)',
-          borderColor: 'var(--teacher-badge-both-border)',
-        }}
-        className="teacher-theme-transition absolute top-3.5 right-3.5 px-3 py-1 border text-[11px] font-black rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-md z-10"
-      >
-        <span
-          style={{ backgroundColor: 'var(--teacher-badge-both-dot)' }}
-          className="w-2 h-2 rounded-full"
-        />
-        <span>أونلاين + سنتر</span>
-      </span>
-    )
-  }
+  const profileUrl = `/teacher/${slug || id}`
 
   return (
     <div
       data-teacher-id={id}
-      style={{
-        backgroundColor: 'var(--teacher-card-bg)',
-        borderColor: 'var(--teacher-card-border)',
-        boxShadow: 'var(--teacher-card-shadow)',
-      }}
-      className={`teacher-theme-transition group relative rounded-[26px] border hover:-translate-y-1.5 hover:shadow-[0_16px_36px_rgba(109,93,252,0.18)] transition-all duration-300 flex flex-col justify-between overflow-hidden h-[475px] sm:h-[505px] w-full select-none ${className}`}
+      className={`group relative rounded-[24px] bg-[var(--card-bg)] border border-[var(--border-color)] overflow-hidden shadow-[var(--card-shadow)] hover:-translate-y-1.5 hover:shadow-[var(--card-shadow-hover)] hover:border-[var(--primary-color)]/30 transition-all duration-300 flex flex-col justify-between select-none ${className}`}
       dir="rtl"
     >
-      {/* 1. Large Portrait Image Area with Natural Composition */}
-      <div
-        style={{ background: 'var(--teacher-card-header-bg)' }}
-        className="teacher-theme-transition relative w-full h-[265px] sm:h-[290px] overflow-hidden shrink-0"
-      >
-        {teachingModeBadge}
-        {showRealImage ? (
-          <Link to={`/teacher/${slug || id}`} className="block w-full h-full">
-            <img
-              src={ensureHttps(avatar)}
-              alt={`صورة المعلم ${name}`}
-              className="w-full h-full object-cover object-[center_20%] transition-transform duration-500 group-hover:scale-105"
-              onError={() => setImageError(true)}
-              loading="lazy"
-              decoding="async"
-            />
-          </Link>
-        ) : (
-          <Link to={`/teacher/${slug || id}`} className="block w-full h-full">
-            <div
-              className="w-full h-full flex items-center justify-center select-none relative"
-              style={{ background: 'var(--teacher-card-header-bg)' }}
-            >
-              <span className="text-4xl sm:text-5xl font-black tracking-wider text-slate-200/90 drop-shadow-md">
-                {getTeacherInitials(name)}
-              </span>
-            </div>
-          </Link>
+      {/* 1. Header Strip (74px translucent purple) */}
+      <div className="relative w-full h-[74px] bg-gradient-to-b from-[var(--primary-color)]/20 to-transparent shrink-0">
+        {/* Rating Badge */}
+        {(isTopRated || (rating && rating >= 4.8)) && (
+          <div className="absolute top-3.5 right-3.5 px-3 py-0.5 bg-[#ffd166] text-[#0b0d1a] rounded-full text-[11px] font-black tracking-wide shadow-sm flex items-center gap-1 z-10">
+            <span>الأعلى تقييمًا</span>
+          </div>
         )}
-        {/* Subtle soft gradient overlay at bottom of image for seamless transition to body */}
-        <div
-          style={{ background: 'var(--teacher-card-img-overlay)' }}
-          className="teacher-theme-transition absolute inset-0 pointer-events-none"
-        />
       </div>
 
-      {/* 2. Middle Content Area */}
-      <div
-        style={{ backgroundColor: 'var(--teacher-card-bg)' }}
-        className="teacher-theme-transition p-4 sm:p-5 flex flex-col justify-between flex-grow text-center space-y-2.5"
-      >
-        <div className="space-y-2">
+      {/* 2. Avatar Overlapping Strip */}
+      <div className="relative -mt-[44px] flex justify-center shrink-0">
+        <Link to={profileUrl} className="block group-hover:scale-105 transition-transform duration-300">
+          <div className={`w-[88px] h-[88px] rounded-full p-[4px] bg-[var(--card-bg)] shadow-lg`}>
+            {showImage ? (
+              <img
+                src={ensureHttps(avatar)}
+                alt={name}
+                className="w-full h-full rounded-full object-cover"
+                onError={() => setImgError(true)}
+                loading="lazy"
+                decoding="async"
+              />
+            ) : (
+              <div className={`w-full h-full rounded-full bg-gradient-to-br ${palette} flex items-center justify-center shadow-inner`}>
+                <span className="text-3xl font-black text-white drop-shadow-sm font-sans">
+                  {initialLetter}
+                </span>
+              </div>
+            )}
+          </div>
+        </Link>
+      </div>
+
+      {/* 3. Card Body */}
+      <div className="p-5 pt-3 flex flex-col justify-between flex-grow text-center space-y-4">
+        <div className="space-y-1">
           {/* Teacher Name */}
-          <h3
-            style={{ color: 'var(--teacher-card-name)' }}
-            className="teacher-theme-transition font-black text-lg sm:text-xl group-hover:!text-[#6D5DFC] transition-colors duration-200 line-clamp-1"
-          >
-            <Link to={`/teacher/${slug || id}`} className="hover:underline">
+          <h3 className="font-black text-[17.5px] text-[var(--text-color)] group-hover:text-[var(--primary-color)] transition-colors duration-200 line-clamp-1">
+            <Link to={profileUrl}>
               {name}
             </Link>
           </h3>
 
-          {/* Teacher Subject / Specialization */}
-          <div className="flex justify-center">
-            <span
-              style={{
-                backgroundColor: 'var(--teacher-spec-bg)',
-                borderColor: 'var(--teacher-spec-border)',
-                color: 'var(--teacher-spec-text)',
-              }}
-              className="teacher-theme-transition inline-block px-3.5 py-1 border text-xs sm:text-[13px] font-black rounded-full shadow-xs"
-            >
-              مدرس {displaySubject || 'المادة'}
+          {/* Teacher Specialization / Bio */}
+          <p className="text-[13px] text-[var(--text-muted)] font-medium line-clamp-1">
+            {bio || (experience ? `${displaySubject} - ${experience}` : displaySubject)}
+          </p>
+        </div>
+
+        {/* 4. Stats Row (Two dark capsules) */}
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          {/* Courses Count Capsule */}
+          <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl py-2 px-2 flex flex-col items-center justify-center">
+            <span className="text-lg font-black text-[var(--accent-color)] leading-tight">
+              {toArabicNumerals(coursesCount || 0)}
+            </span>
+            <span className="text-[11px] font-bold text-[var(--text-muted)]">
+              {coursesCount === 1 ? 'كورس' : coursesCount === 2 ? 'كورسين' : 'كورسات'}
             </span>
           </div>
 
-          {/* Secondary Info / Metadata with strong contrast */}
-          <div className="flex items-center justify-center gap-2 text-xs sm:text-[13px] font-bold min-h-[20px]">
-            {coursesCount > 0 && (
-              <span style={{ color: 'var(--teacher-meta-primary)' }} className="teacher-theme-transition font-black">
-                {coursesCount} كورس متاح
-              </span>
-            )}
-            {coursesCount > 0 && experience && (
-              <span style={{ color: 'var(--teacher-meta-dot)' }} className="teacher-theme-transition font-black">
-                •
-              </span>
-            )}
-            {experience && (
-              <span style={{ color: 'var(--teacher-meta-secondary)' }} className="teacher-theme-transition">
-                {experience}
-              </span>
-            )}
-            {!coursesCount && !experience && bio && (
-              <span style={{ color: 'var(--teacher-meta-secondary)' }} className="teacher-theme-transition line-clamp-1 font-bold">
-                {bio}
-              </span>
-            )}
-            {studentsCount !== undefined && studentsCount > 0 && (
-              <>
-                <span style={{ color: 'var(--teacher-meta-dot)' }} className="teacher-theme-transition font-black">
-                  •
-                </span>
-                <span style={{ color: 'var(--teacher-meta-students)' }} className="teacher-theme-transition font-black">
-                  {studentsCount} طالب
-                </span>
-              </>
-            )}
+          {/* Students Count Capsule */}
+          <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl py-2 px-2 flex flex-col items-center justify-center">
+            <span className="text-lg font-black text-[var(--accent-color)] leading-tight">
+              {studentsCount !== undefined && studentsCount > 0 ? `+${toArabicNumerals(studentsCount)}` : '+٥٠'}
+            </span>
+            <span className="text-[11px] font-bold text-[var(--text-muted)]">
+              طالب
+            </span>
           </div>
         </div>
 
-        {/* 3. CTA Button - Brand Primary Purple with High Contrast */}
-        <div className="pt-2">
+        {/* 5. CTA Button (Outlined to filled gradient on hover) */}
+        <div className="pt-1">
           <Link
-            to={`/teacher/${slug || id}`}
-            data-testid="cta-profile-button"
-            style={{
-              backgroundColor: 'var(--teacher-cta-bg)',
-              color: 'var(--teacher-cta-text)',
-              boxShadow: 'var(--teacher-cta-shadow)',
-            }}
-            className="teacher-theme-transition block w-full py-2.5 sm:py-3 hover:!bg-[#5B4AE3] text-center rounded-xl text-xs sm:text-sm font-black active:scale-98 transition-all duration-200 cursor-pointer"
+            to={profileUrl}
+            className="block w-full py-2.5 rounded-xl border border-[var(--primary-color)] text-[var(--primary-color)] font-black text-xs sm:text-[13px] hover:bg-gradient-to-r hover:from-[var(--primary-color)] hover:to-[var(--primary-dark)] hover:text-white hover:border-transparent hover:shadow-[0_6px_20px_var(--glow-color)] transition-all duration-200 cursor-pointer text-center"
           >
             عرض الملف الشخصي
           </Link>

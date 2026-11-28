@@ -96,7 +96,12 @@ const AdminSecurityMonitoring = React.lazy(() => import('./pages/admin/SecurityM
 // Main Layout Wrapper
 function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen w-full pt-[72px]">
+    <div className="flex flex-col min-h-screen w-full pt-[92px] bg-[var(--bg-color)] text-[var(--text-color)] relative selection:bg-[#6D5DFC]/30 selection:text-white transition-colors duration-200">
+      {/* Fixed Ambient Blurred Background Orbs */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10" aria-hidden="true">
+        <div className="absolute -top-[10%] -right-[5%] w-[600px] h-[600px] rounded-full bg-[var(--primary-color)] opacity-20 blur-[130px]" />
+        <div className="absolute top-[40%] -left-[10%] w-[500px] h-[500px] rounded-full bg-[var(--accent-color)] opacity-15 blur-[140px]" />
+      </div>
       <Navbar />
       <main className="flex-grow w-full">
         {children}
@@ -143,7 +148,9 @@ function App() {
             sessionStorage.setItem('maintenance_message', data.maintenance_message || '')
             sessionStorage.setItem('maintenance_eta', data.maintenance_eta || '')
             useAuthStore.getState().logout()
-            window.location.href = '/maintenance'
+            if (window.location.pathname !== '/maintenance') {
+              window.location.href = '/maintenance'
+            }
           }
         }
       } catch (err) {
@@ -178,7 +185,9 @@ function App() {
 
     const handleSessionInvalid = () => {
       useAuthStore.getState().logout()
-      window.location.href = '/login?session_invalid=true'
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login?session_invalid=true'
+      }
     }
 
     window.addEventListener('elm_session_invalid', handleSessionInvalid)
@@ -303,7 +312,6 @@ function App() {
     localStorage.removeItem('packages');
     localStorage.removeItem('subscription-packages');
     localStorage.removeItem('subscription-plans');
-    sessionStorage.clear();
   }, []);
 
   // Check session state (heartbeat) every 10 minutes while logged in
@@ -317,12 +325,16 @@ function App() {
           const res = await API.get('/auth/check-session')
           if (res.data && res.data.valid === false) {
             useAuthStore.getState().logout()
-            window.location.href = '/login?session_invalid=true'
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login?session_invalid=true'
+            }
           }
         } catch (err: any) {
           if (err.response && err.response.status === 401) {
             useAuthStore.getState().logout()
-            window.location.href = '/login?session_invalid=true'
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login?session_invalid=true'
+            }
           }
         }
       }, 600000) // 10 minutes

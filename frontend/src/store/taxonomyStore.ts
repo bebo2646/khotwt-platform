@@ -61,6 +61,8 @@ interface TaxonomyState {
   stages: AcademicStage[]
   grades: AcademicGrade[]
   subjects: AcademicSubject[]
+  coursesPageHeading: string
+  coursesPageDescription: string
   isLoading: boolean
   isLoaded: boolean
   fetchTaxonomy: (force?: boolean) => Promise<void>
@@ -204,6 +206,8 @@ export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
   stages: FALLBACK_STAGES,
   grades: FALLBACK_GRADES,
   subjects: FALLBACK_SUBJECTS,
+  coursesPageHeading: 'كورسات منصة خطوتك',
+  coursesPageDescription: 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
   isLoading: false,
   isLoaded: false,
 
@@ -220,6 +224,8 @@ export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
         stages: Array.isArray(data.stages) && data.stages.length > 0 ? data.stages : FALLBACK_STAGES,
         grades: Array.isArray(data.grades) && data.grades.length > 0 ? data.grades : FALLBACK_GRADES,
         subjects: Array.isArray(data.subjects) && data.subjects.length > 0 ? data.subjects : FALLBACK_SUBJECTS,
+        coursesPageHeading: data.page_content?.courses_heading || 'كورسات منصة خطوتك',
+        coursesPageDescription: data.page_content?.courses_description || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
         isLoading: false,
         isLoaded: true
       })
@@ -237,11 +243,14 @@ export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
   },
 
   getDepartmentName: (slug?: string) => {
-    if (!slug || slug === 'school' || slug === 'general_education') return 'التعليم المدرسي'
-    if (slug === 'university') return 'التعليم الجامعي'
+    if (!slug) return ''
     const { departments } = get()
-    const found = departments.find(d => d.slug === slug)
-    return found ? found.name : slug
+    const targetSlug = slug === 'general_education' ? 'school' : slug
+    const found = departments.find(d => d.slug === targetSlug || d.slug === slug)
+    if (found) return found.name
+    if (slug === 'school' || slug === 'general_education') return 'مناهج مدرسية'
+    if (slug === 'university') return 'التعليم الجامعي'
+    return slug
   },
 
   getGrade: (slug?: string) => {

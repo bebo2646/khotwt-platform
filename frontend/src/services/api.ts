@@ -25,6 +25,17 @@ API.interceptors.request.use((config) => {
   return Promise.reject(error)
 })
 
+// Debounced session invalidation dispatcher to prevent repeated cascades on concurrent requests
+let isSessionInvalidating = false
+const dispatchSessionInvalidOnce = () => {
+  if (isSessionInvalidating) return
+  isSessionInvalidating = true
+  setTimeout(() => {
+    isSessionInvalidating = false
+  }, 3000)
+  window.dispatchEvent(new CustomEvent('elm_session_invalid'))
+}
+
 // Global response interceptor for handling retries, validation/server errors, 401/409/403/503 sessions
 API.interceptors.response.use(
   (response) => {
@@ -57,14 +68,13 @@ API.interceptors.response.use(
       if (data && typeof data === 'object') {
         let msg = data.message
         if (data.errors && typeof data.errors === 'object') {
-          // Flatten and join Laravel validation messages
           const valMsgs = Object.values(data.errors).flat().join('\n')
           if (valMsgs) {
             msg = valMsgs
           }
         }
         if (msg) {
-          error.message = msg // Overwrite the generic error.message
+          error.message = msg
         }
       }
       
@@ -74,63 +84,48 @@ API.interceptors.response.use(
           return Promise.reject(error)
         }
 
-        // Clear auth on unauthenticated
+        // Clear auth tokens specifically instead of destructive localStorage.clear()
         const hadToken = !!(localStorage.getItem('auth_token') || localStorage.getItem('elm_token'))
-        const savedTheme = localStorage.getItem('theme')
-        const rememberedEmail = localStorage.getItem('elm_remembered_email')
-        localStorage.clear()
-        sessionStorage.clear()
-        if (savedTheme) {
-          localStorage.setItem('theme', savedTheme)
-        }
-        if (rememberedEmail) {
-          localStorage.setItem('elm_remembered_email', rememberedEmail)
-        }
+        localStorage.removeItem('auth_token')
+        localStorage.removeItem('elm_token')
+        localStorage.removeItem('session_token')
+        localStorage.removeItem('elm_session_token')
+        localStorage.removeItem('elm_user')
         
         if (data && (data.code === 'SESSION_EXPIRED' || data.code === 'SESSION_INVALID')) {
           useModalStore.getState().showToast('تم تسجيل الدخول من جهاز آخر.', 'error')
-          window.dispatchEvent(new CustomEvent('elm_session_invalid'))
+          dispatchSessionInvalidOnce()
         } else if (hadToken) {
           const isAuthPage = window.location.pathname === '/login' || window.location.pathname === '/register'
           if (!isAuthPage) {
             useModalStore.getState().showToast(data?.message || 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.', 'warning')
-            window.dispatchEvent(new CustomEvent('elm_session_invalid'))
+            dispatchSessionInvalidOnce()
           }
         }
       }
 
       if (status === 409 && data.session_invalid) {
-        // Clear auth on session invalid (logged in from another device)
-        const savedTheme = localStorage.getItem('theme')
-        const rememberedEmail = localStorage.getItem('elm_remembered_email')
-        localStorage.clear()
-        sessionStorage.clear()
-        if (savedTheme) {
-          localStorage.setItem('theme', savedTheme)
-        }
-        if (rememberedEmail) {
-          localStorage.setItem('elm_remembered_email', rememberedEmail)
-        }
-        window.dispatchEvent(new CustomEvent('elm_session_invalid'))
+        localStorage.removeItem('auth_token')
+        localStorage.removeItem('elm_token')
+        localStorage.removeItem('session_token')
+        localStorage.removeItem('elm_session_token')
+        localStorage.removeItem('elm_user')
+        dispatchSessionInvalidOnce()
       }
 
       if (status === 403 && data.must_change_password) {
-        // Handle forcing password change redirection
         if (window.location.pathname !== '/change-password') {
           window.dispatchEvent(new CustomEvent('elm_must_change_password'))
         }
       }
 
       if (status === 503 && data && data.maintenance) {
-        // Store maintenance details in sessionStorage for the /maintenance page
         sessionStorage.setItem('maintenance_message', data.message || '')
         sessionStorage.setItem('maintenance_eta', data.eta || '')
         
-        // Log out the user
         const authStore = useAuthStore.getState()
         authStore.logout()
 
-        // Redirect to maintenance screen
         if (window.location.pathname !== '/maintenance') {
           window.location.href = '/maintenance'
         }

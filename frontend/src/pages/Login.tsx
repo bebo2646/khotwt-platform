@@ -1,14 +1,24 @@
 import React from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
-import { motion } from 'framer-motion'
 import API from '../services/api'
 import { useAuthStore } from '../store/authStore'
 import { useConfigStore } from '../store/configStore'
-import { useModalStore } from '../store/modalStore'
-import { Mail, Lock, AlertCircle, Loader2, Eye, EyeOff, Sparkles, BookOpen, GraduationCap, CheckCircle } from 'lucide-react'
+import { 
+  Mail, 
+  Lock, 
+  AlertCircle, 
+  Loader2, 
+  Eye, 
+  EyeOff, 
+  GraduationCap, 
+  BookOpen, 
+  ArrowLeft,
+  Sparkles,
+  ShieldCheck,
+  CheckCircle2
+} from 'lucide-react'
 import SEO from '../components/SEO'
-import EducationalHeroBackground from '../components/ui/EducationalHeroBackground'
 
 type LoginFormInputs = {
   identifier: string
@@ -23,9 +33,6 @@ export default function Login() {
   const [submitting, setSubmitting] = React.useState(false)
   const [showPassword, setShowPassword] = React.useState(false)
   const [rememberMe, setRememberMe] = React.useState(false)
-
-  // Redirect target path
-  const from = (location.state as any)?.from?.pathname || '/'
 
   const {
     register,
@@ -66,22 +73,18 @@ export default function Login() {
       const configData = await useConfigStore.getState().fetchConfig(true)
       if (configData && configData.maintenance) {
         if (freshUser.role !== 'admin' && !freshUser.is_super_admin && !freshUser.is_super) {
-          // Immediately logout the user safely
           try {
             await API.post('/logout')
           } catch (logoutErr) {
             console.error('Logout failed during login maintenance redirect', logoutErr)
           }
 
-          // Clear frontend state and credentials
           const authStore = useAuthStore.getState()
           authStore.logout()
 
-          // Store maintenance parameters for display
           sessionStorage.setItem('maintenance_message', configData.maintenance_message || '')
           sessionStorage.setItem('maintenance_eta', configData.maintenance_eta || '')
 
-          // Redirect to maintenance screen
           window.location.href = '/maintenance'
           return
         }
@@ -102,7 +105,7 @@ export default function Login() {
         navigate('/change-password', { replace: true })
       } else {
         if (freshUser.role === 'admin') {
-          const hasPerm = (perm: string) => freshUser.permissions && freshUser.permissions.includes(perm);
+          const hasPerm = (perm: string) => freshUser.permissions && freshUser.permissions.includes(perm)
           const target = freshUser.is_super_admin || freshUser.is_super
             ? '/admin/dashboard'
             : (hasPerm('teachers.manage') ? '/admin/teachers'
@@ -111,7 +114,7 @@ export default function Login() {
             : hasPerm('coupons.manage') ? '/admin/codes'
             : hasPerm('reports.view') ? '/admin/reports'
             : hasPerm('admins.manage') ? '/admin/manage'
-            : '/admin/dashboard');
+            : '/admin/dashboard')
           navigate(target, { replace: true })
         } else if (freshUser.role === 'teacher') {
           navigate('/teacher/dashboard', { replace: true })
@@ -152,7 +155,6 @@ export default function Login() {
     }
   }
 
-  // Set remembered email and check for session invalidation redirect
   React.useEffect(() => {
     const savedIdentifier = localStorage.getItem('elm_remembered_identifier') || localStorage.getItem('elm_remembered_email')
     if (savedIdentifier) {
@@ -166,194 +168,233 @@ export default function Login() {
   }, [location.search])
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 text-right font-sans relative z-0" dir="rtl">
+    <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] flex flex-col justify-between relative overflow-hidden transition-colors duration-200" dir="rtl">
       <SEO 
-        title="بوابة تسجيل الدخول | منصة خطوتك"
-        description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة دروسك، ومحاضراتك، واختباراتك التفاعلية بكل سهولة."
+        title="تسجيل الدخول | منصة خطوتك"
+        description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة كورساتك، ومحاضراتك، واختباراتك التفاعلية."
         keywords="تسجيل الدخول, خطوتك دخول, حساب الطالب, منصة خطوتك تسجيل الدخول"
       />
-      
-      <EducationalHeroBackground />
-      
-      {/* Left Column: Form Section */}
-      <div className="lg:col-span-5 flex items-center justify-center p-6 sm:p-12 bg-transparent transition-colors duration-300 relative overflow-hidden z-10">
 
-        <div 
-          className="w-full max-w-md bg-brand-card border border-[var(--border-color)] p-8 sm:p-10 rounded-[32px] shadow-2xl space-y-8"
+      {/* Ambient background glow orbs */}
+      <div 
+        className="pointer-events-none fixed top-[-100px] right-[-100px] w-[500px] h-[500px] rounded-full blur-[140px] opacity-20 z-0"
+        style={{ background: 'radial-gradient(circle, var(--primary-color) 0%, transparent 70%)' }}
+      />
+      <div 
+        className="pointer-events-none fixed bottom-[-100px] left-[-100px] w-[500px] h-[500px] rounded-full blur-[140px] opacity-15 z-0"
+        style={{ background: 'radial-gradient(circle, var(--accent-color) 0%, transparent 70%)' }}
+      />
+
+      {/* Header bar */}
+      <header className="relative z-10 w-full max-w-[1180px] mx-auto px-6 py-6 flex items-center justify-between">
+        <Link to="/" className="flex items-center gap-3 group">
+          <img 
+            src="/logo.png" 
+            alt="شعار خطوتك" 
+            className="w-10 h-10 object-contain group-hover:scale-105 transition-transform shrink-0" 
+          />
+          <div className="flex flex-col">
+            <span className="text-lg font-black tracking-wide text-[var(--text-color)]">منصة <span className="text-[var(--primary-color)]">خطو</span>تك</span>
+            <span className="text-[11px] text-[var(--text-muted)]">بوابتك لمستقبل تعليمي ذكي</span>
+          </div>
+        </Link>
+
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[var(--border-color)] bg-[var(--card-bg)] hover:bg-[var(--card-inner-bg)] text-[var(--text-secondary)] hover:text-[var(--text-color)] text-xs font-bold transition-all shadow-sm"
         >
+          <span>العودة للرئيسية</span>
+          <ArrowLeft className="w-4 h-4" />
+        </Link>
+      </header>
+
+      {/* Main Container - Split Panel Card */}
+      <main className="relative z-10 w-full max-w-[1040px] mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center justify-center flex-1">
+        <div className="w-full bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[28px] sm:rounded-[32px] shadow-2xl shadow-black/10 overflow-hidden grid grid-cols-1 lg:grid-cols-12 transition-all">
           
-          {/* Logo & Header */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-brand-primary">
-              <img 
-                src="/logo.png" 
-                alt="شعار خطوتك" 
-                className="h-12 w-12 object-contain"
-              />
-              <span className="text-3xl font-black tracking-wider text-slate-100 font-extrabold">خطوتك</span>
+          {/* Right Column: Hero Illustration & Welcome Banner */}
+          <div className="lg:col-span-5 bg-gradient-to-br from-[#241463] via-[#351e82] to-[#4a2ee0] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden text-right border-b lg:border-b-0 lg:border-l border-white/10">
+            {/* Background SVG grid pattern overlay */}
+            <div 
+              className="absolute inset-0 opacity-15 pointer-events-none"
+              style={{
+                backgroundImage: `radial-gradient(circle, rgba(255,255,255,0.4) 1px, transparent 1px)`,
+                backgroundSize: '20px 20px'
+              }}
+            />
+
+            {/* Glowing orb within banner */}
+            <div className="absolute -top-20 -left-20 w-60 h-60 rounded-full bg-[#40c9ff]/20 blur-3xl pointer-events-none" />
+
+            {/* Top Badge */}
+            <div className="relative z-10">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-xs text-white font-bold">
+                <Sparkles className="w-3.5 h-3.5 text-[#40c9ff]" />
+                <span>مستقبل تعليمي ذكي ومرن</span>
+              </div>
             </div>
-            <div>
-              <h2 className="text-2xl font-black text-slate-100">مرحباً بك مجدداً </h2>
-              <p className="text-xs text-slate-400 font-light mt-1">سجل الدخول لحسابك التعليمي وتابع دروسك فوراً.</p>
+
+            {/* Center Visual & Headline */}
+            <div className="relative z-10 my-8 space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-xl">
+                <GraduationCap className="w-9 h-9 text-[#40c9ff]" />
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
+                أهلًا بعودتك <br />
+                <span className="text-transparent bg-clip-text bg-gradient-to-l from-white via-[#c6c9ea] to-[#40c9ff]">
+                  يا بطل المستقبل! 
+                </span>
+              </h2>
+
+              <p className="text-xs sm:text-sm text-[#e0e3ff] leading-relaxed">
+                ادخل حسابك وكمّل رحلتك التعليمية.. محاضراتك التفاعلية، امتحاناتك الأسبوعية، وتقاريرك بانتظارك.
+              </p>
+            </div>
+
+            {/* Bottom Highlights */}
+            <div className="relative z-10 space-y-2.5 pt-4 border-t border-white/15 text-xs text-white/90">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#40c9ff] shrink-0" />
+                <span>مشاهدة مشفرة بدون تقطيع</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#40c9ff] shrink-0" />
+                <span>تصحيح فوري للاختبارات والمتابعة</span>
+              </div>
             </div>
           </div>
 
-          {/* Validation Alert */}
-          {apiError && (
-            <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-2xl text-xs flex items-center gap-2.5 animate-pulse">
-              <AlertCircle className="h-4.5 w-4.5 shrink-0" />
-              <span className="font-semibold">{apiError}</span>
-            </div>
-          )}
-
-          {/* Login Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            
-            {/* Identifier Field (Email or Student Phone) */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-100">البريد الإلكتروني أو رقم الطالب</label>
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="name@example.com أو 01xxxxxxxxx"
-                  defaultValue={localStorage.getItem('elm_remembered_identifier') || localStorage.getItem('elm_remembered_email') || ''}
-                  {...register('identifier', { 
-                    required: 'يرجى إدخال البريد الإلكتروني أو رقم الطالب.', 
-                  })}
-                  className={`w-full bg-brand-surface/40 hover:bg-brand-surface/60 focus:bg-brand-surface border border-[var(--border-color)] focus:border-brand-primary rounded-2xl pr-10 pl-4 py-3 text-sm focus:outline-none transition-all duration-300 text-slate-100 ${errors.identifier ? 'is-invalid' : ''}`}
-                />
-                <Mail className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400" />
+          {/* Left Column: Form Section */}
+          <div className="lg:col-span-7 p-6 sm:p-10 md:p-12 flex flex-col justify-center bg-[var(--card-bg)]">
+            <div className="max-w-md w-full mx-auto space-y-6">
+              
+              {/* Form Title & Subtitle */}
+              <div className="space-y-1.5 text-right">
+                <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">تسجيل الدخول</h1>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)]">أدخل بريدك أو رقم الطالب للوصول لكورساتك</p>
               </div>
-              {errors.identifier && (
-                <p className="text-[11px] text-rose-500 font-medium">{errors.identifier.message}</p>
-              )}
-            </div>
 
-            {/* Password Field */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-semibold text-slate-100">كلمة المرور</label>
-                <Link to="/forgot-password" className="text-[11px] text-brand-primary hover:text-brand-primary-hover hover:underline font-bold">
-                  نسيت كلمة المرور؟
+              {/* Error Alert */}
+              {apiError && (
+                <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span className="font-semibold">{apiError}</span>
+                </div>
+              )}
+
+              {/* Form Fields */}
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 text-right">
+                
+                {/* Identifier Field */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[var(--text-secondary)] block">البريد الإلكتروني أو رقم الطالب</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="name@example.com أو 01xxxxxxxxx"
+                      defaultValue={localStorage.getItem('elm_remembered_identifier') || localStorage.getItem('elm_remembered_email') || ''}
+                      {...register('identifier', { 
+                        required: 'يرجى إدخال البريد الإلكتروني أو رقم الطالب.', 
+                      })}
+                      className={`w-full bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/20 focus:bg-[var(--card-inner-bg)] border ${
+                        errors.identifier ? 'border-rose-500' : 'border-[var(--border-color)] focus:border-[var(--primary-color)]'
+                      } rounded-xl pr-10 pl-4 py-3 text-sm text-[var(--text-color)] placeholder-[var(--placeholder-color)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/20 transition-all`}
+                    />
+                    <Mail className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+                  </div>
+                  {errors.identifier && (
+                    <p className="text-[11px] text-rose-400 font-medium">{errors.identifier.message}</p>
+                  )}
+                </div>
+
+                {/* Password Field */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs font-bold text-[var(--text-secondary)]">كلمة المرور</label>
+                    <Link to="/forgot-password" className="text-xs text-[var(--accent-color)] hover:text-[var(--primary-color)] font-bold hover:underline transition-colors">
+                      نسيت كلمة السر؟
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="••••••••"
+                      {...register('password', { 
+                        required: 'كلمة المرور مطلوبة.', 
+                        minLength: {
+                          value: 6,
+                          message: 'كلمة المرور يجب ألا تقل عن 6 أحرف.'
+                        }
+                      })}
+                      className={`w-full bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/20 focus:bg-[var(--card-inner-bg)] border ${
+                        errors.password ? 'border-rose-500' : 'border-[var(--border-color)] focus:border-[var(--primary-color)]'
+                      } rounded-xl pr-10 pl-11 py-3 text-sm text-[var(--text-color)] placeholder-[var(--placeholder-color)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/20 transition-all`}
+                    />
+                    <Lock className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors"
+                      aria-label="إظهار أو إخفاء كلمة المرور"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {errors.password && (
+                    <p className="text-[11px] text-rose-400 font-medium">{errors.password.message}</p>
+                  )}
+                </div>
+
+                {/* Remember Me */}
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="checkbox"
+                    id="remember_me"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-[var(--border-color)] bg-[var(--card-inner-bg)] text-[var(--primary-color)] focus:ring-[var(--primary-color)] accent-[var(--primary-color)] cursor-pointer"
+                  />
+                  <label htmlFor="remember_me" className="text-xs text-[var(--text-secondary)] font-medium cursor-pointer select-none">
+                    تذكر بياناتي على هذا الجهاز
+                  </label>
+                </div>
+
+                {/* Submit Button */}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full mt-2 py-3.5 px-6 rounded-xl font-black text-sm text-white bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 shadow-lg shadow-[var(--glow-color)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>جاري تسجيل الدخول...</span>
+                    </>
+                  ) : (
+                    <span>تسجيل الدخول</span>
+                  )}
+                </button>
+              </form>
+
+              {/* Bottom Switch to Register */}
+              <div className="border-t border-[var(--border-color)] pt-5 text-center text-xs text-[var(--text-muted)]">
+                <span>معندكش حساب على خطوتك؟ </span>
+                <Link to="/register" className="text-[var(--accent-color)] font-black hover:text-[var(--primary-color)] hover:underline transition-colors mr-1">
+                  اعمل حساب جديد
                 </Link>
               </div>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  {...register('password', { 
-                    required: 'كلمة المرور مطلوبة.', 
-                    minLength: {
-                      value: 6,
-                      message: 'كلمة المرور يجب ألا تقل عن 6 أحرف.'
-                    }
-                  })}
-                  className={`w-full bg-brand-surface/40 hover:bg-brand-surface/60 focus:bg-brand-surface border border-[var(--border-color)] focus:border-brand-primary rounded-2xl pr-10 pl-11 py-3 text-sm focus:outline-none transition-all duration-300 text-slate-100 ${errors.password ? 'is-invalid' : ''}`}
-                />
-                <Lock className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400" />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 focus:outline-none"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-[11px] text-rose-500 font-medium">{errors.password.message}</p>
-              )}
+
             </div>
-
-            {/* Remember Me */}
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="remember_me"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="h-4 w-4 rounded border-[var(--border-color)] text-brand-primary focus:ring-brand-primary bg-brand-surface accent-brand-primary cursor-pointer"
-              />
-              <label htmlFor="remember_me" className="text-xs text-slate-300 font-bold cursor-pointer select-none">
-                تذكر بريدي الإلكتروني على هذا الجهاز
-              </label>
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-2xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-brand-primary/20 hover:shadow-brand-primary/40 disabled:opacity-50 cursor-pointer"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4.5 w-4.5 animate-spin" />
-                  <span>جاري تسجيل الدخول...</span>
-                </>
-              ) : (
-                <span>تسجيل الدخول</span>
-              )}
-            </button>
-
-          </form>
-
-          {/* Footer Info */}
-          <div className="border-t border-[var(--border-color)] pt-6 text-center text-xs text-slate-400">
-            <span>ليس لديك حساب طالب؟ </span>
-            <Link to="/register" className="text-brand-primary font-black hover:text-brand-primary-hover hover:underline">
-              أنشئ حساباً جديداً
-            </Link>
           </div>
 
         </div>
-      </div>
+      </main>
 
-      {/* Right Column: Premium Banner Section */}
-      <div className="hidden lg:col-span-7 lg:flex flex-col justify-between p-12 bg-transparent border-r border-[var(--border-color)] relative overflow-hidden z-10">
-
-        {/* Top Badges */}
-        <div className="flex justify-between items-center relative z-10">
-          <div className="flex items-center gap-2 bg-brand-card border border-[var(--border-color)] px-4 py-2 rounded-full shadow-sm">
-            <Sparkles className="h-4 w-4 text-brand-primary animate-pulse" />
-            <span className="text-[10px] text-slate-200 font-bold">مستقبل تعليمي ذكي ومرن 💫</span>
-          </div>
-        </div>
-
-        {/* Main Content Illustration Grid */}
-        <div className="max-w-xl mx-auto space-y-8 relative z-10 text-right">
-          <h1 className="text-4xl sm:text-5xl font-black text-slate-100 leading-tight">
-            استمتع بتجربة دراسة ذكية وبسيطة مع <span className="text-brand-primary font-extrabold text-transparent bg-clip-text bg-gradient-to-l from-brand-primary to-brand-secondary">خطوتك</span>
-          </h1>
-          <p className="text-slate-300 font-light leading-relaxed text-sm">
-            نظام متطور لمتابعة المحاضرات بالفيديو، تقارير حضور فورية، بنك أسئلة واختبارات شاملة، ومحفظة إلكترونية متطورة لشحن اشتراكاتك بسهولة ويسر.
-          </p>
-
-          {/* Floating cards showcase */}
-          <div className="grid grid-cols-2 gap-4 pt-4 text-right">
-            
-            <div className="p-5 bg-brand-card border border-[var(--border-color)] rounded-2xl shadow-sm space-y-2 hover:border-brand-primary/30 hover:-translate-y-0.5 transition-all group">
-              <span className="p-2.5 bg-brand-primary/10 text-brand-primary rounded-xl inline-block group-hover:bg-brand-primary group-hover:text-white transition-all">
-                <BookOpen className="h-5 w-5" />
-              </span>
-              <h4 className="font-bold text-xs text-slate-100">محاضرات تفاعلية</h4>
-              <p className="text-[10px] text-slate-400 font-medium leading-normal">فيديوهات شرح مشفرة بالكامل تتبع آخر موضع وقفت عنده بدقة بالغة.</p>
-            </div>
-
-            <div className="p-5 bg-brand-card border border-[var(--border-color)] rounded-2xl shadow-sm space-y-2 hover:border-brand-primary/30 hover:-translate-y-0.5 transition-all group">
-              <span className="p-2.5 bg-emerald-500/10 text-brand-primary rounded-xl inline-block group-hover:bg-brand-primary group-hover:text-white transition-all">
-                <CheckCircle className="h-5 w-5" />
-              </span>
-              <h4 className="font-bold text-xs text-slate-100">اختبارات وواجبات أسبوعية</h4>
-              <p className="text-[10px] text-slate-400 font-medium leading-normal">تصحيح فوري لأسئلة الاختيار من متعدد ورصد درجات الواجب المقالي يدوياً.</p>
-            </div>
-
-          </div>
-        </div>
-
-        {/* Bottom spacer to keep alignment balanced */}
-        <div className="h-4 pointer-events-none"></div>
-
-      </div>
-
+      {/* Footer */}
+      <footer className="relative z-10 w-full py-4 text-center text-xs text-[var(--text-dim)] border-t border-[var(--border-color)]">
+        <p>منصة خطوتك © ٢٠٢٦ - كل الحقوق محفوظة</p>
+      </footer>
     </div>
   )
 }

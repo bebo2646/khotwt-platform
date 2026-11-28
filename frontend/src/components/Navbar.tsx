@@ -137,13 +137,16 @@ export default function Navbar() {
         key={key || to}
         to={to} 
         onClick={() => setMobileMenuOpen(false)}
-        className={`font-black text-xs transition-all duration-200 relative py-2 px-3.5 rounded-xl whitespace-nowrap shrink-0 border ${
+        className={`font-bold text-[14px] lg:text-[15px] transition-all duration-200 relative py-1 px-3 whitespace-nowrap shrink-0 flex flex-col items-center group ${
           active 
-            ? 'text-brand-primary bg-brand-primary/10 border-brand-primary/25 shadow-[0_0_15px_var(--glow-color)]' 
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:bg-[var(--border-color)]/20 border-transparent hover:border-[var(--border-color)]'
+            ? 'text-[var(--text-color)] font-extrabold' 
+            : 'text-[var(--text-secondary)] hover:text-[var(--text-color)]'
         }`}
       >
-        {label}
+        <span>{label}</span>
+        {active && (
+          <span className="absolute -bottom-1.5 w-6 h-[3px] bg-gradient-to-r from-[var(--primary-color)] to-[var(--accent-color)] rounded-full shadow-[0_0_8px_var(--glow-color)]" />
+        )}
       </Link>
     )
   }
@@ -200,234 +203,168 @@ export default function Navbar() {
 
   return (
     <>
-      {/* High-definition emblem rendering styles for Khotwt brand lockup */}
-      <style dangerouslySetInnerHTML={{ __html: `
-        .khotwt-emblem-box {
-          position: relative !important;
-          overflow: hidden !important;
-          flex-shrink: 0 !important;
-          display: flex !important;
-          align-items: center !important;
-          justify-content: center !important;
-          width: 25px !important;
-          height: 40px !important;
-        }
-        @media (min-width: 640px) {
-          .khotwt-emblem-box {
-            width: 29px !important;
-            height: 46px !important;
-          }
-        }
-        .khotwt-emblem-asset {
-          position: absolute !important;
-          max-width: none !important;
-          pointer-events: none !important;
-          user-select: none !important;
-          width: 104px !important;
-          height: 104px !important;
-          top: -19px !important;
-          left: -39px !important;
-          right: auto !important;
-          filter: drop-shadow(0 0 1.2px rgba(255,255,255,0.45)) !important;
-        }
-        @media (min-width: 640px) {
-          .khotwt-emblem-asset {
-            width: 117px !important;
-            height: 117px !important;
-            top: -21px !important;
-            left: -44px !important;
-            right: auto !important;
-          }
-        }
-        html.light-theme .khotwt-emblem-asset {
-          filter: none !important;
-        }
-        .khotwt-drawer-emblem-box {
-          position: relative !important;
-          overflow: hidden !important;
-          flex-shrink: 0 !important;
-          display: flex !important;
-          align-items: center !important;
-          justify-content: center !important;
-          width: 22px !important;
-          height: 35px !important;
-        }
-        .khotwt-drawer-emblem-asset {
-          position: absolute !important;
-          max-width: none !important;
-          pointer-events: none !important;
-          user-select: none !important;
-          width: 89px !important;
-          height: 89px !important;
-          top: -16px !important;
-          left: -33px !important;
-          right: auto !important;
-          filter: drop-shadow(0 0 1px rgba(255,255,255,0.4)) !important;
-        }
-        html.light-theme .khotwt-drawer-emblem-asset {
-          filter: none !important;
-        }
-      `}} />
-
-      <nav className={`fixed top-0 left-0 right-0 z-[1000] transition-all duration-300 ${
-        isScrolled 
-          ? 'bg-[var(--bg-color)]/95 border-b border-[var(--border-color)] shadow-sm backdrop-blur-xl py-0' 
-          : 'bg-[var(--bg-color)]/80 border-b border-[var(--border-color)] backdrop-blur-md py-1'
-      }`}>
-        <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-[70px]">
-          
-          {/* Logo Section */}
-          <div className="flex items-center shrink-0">
-            <Link to={getHomePath()} className="flex items-center gap-2.5 sm:gap-3 hover:opacity-95 transition-opacity">
-              <div className="khotwt-emblem-box" aria-hidden="true">
+      <header className="fixed top-0 left-0 right-0 z-[1000] px-3 sm:px-6 pt-3 sm:pt-4 pointer-events-none transition-all duration-300">
+        <div className="max-w-[1180px] w-full mx-auto pointer-events-auto">
+          <nav className="navbar-floating-capsule backdrop-blur-xl px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 transition-colors">
+            
+            {/* Logo Section */}
+            <div className="flex items-center shrink-0">
+              <Link to={getHomePath()} className="flex items-center gap-2.5 sm:gap-3 hover:opacity-95 transition-opacity">
                 <img 
                   src="/logo.png" 
                   alt="شعار خطوتك" 
-                  className="khotwt-emblem-asset"
+                  className="h-8 w-8 sm:h-9 sm:w-9 object-contain shrink-0"
                 />
-              </div>
-              <span className="text-[27px] sm:text-[31px] font-black tracking-tight text-[var(--text-color)] select-none leading-none">
-                <span className="text-brand-primary">خطو</span>تك
-              </span>
-            </Link>
-          </div>
+                <span className="text-[20px] sm:text-[23px] font-black tracking-tight select-none leading-none flex items-center">
+                  <span className="text-[var(--primary-color)]">خطو</span><span className="text-[var(--text-color)]">تك</span>
+                </span>
+              </Link>
+            </div>
 
-          {/* Centered Navigation Links */}
-          <div 
-            ref={activeRoleConfig ? responsiveNavContainerRef : undefined}
-            className="hidden md:flex flex-row flex-nowrap items-center justify-center gap-2 lg:gap-3 overflow-hidden whitespace-nowrap py-1 mx-2 lg:mx-4 flex-1 min-w-0"
-          >
-            {renderDesktopNavLinks()}
-          </div>
-
-          {/* User Controls & Mobile Toggle */}
-          <div className="flex items-center gap-3 lg:gap-4 shrink-0">
-            
-            {/* Notifications Bell */}
-            {isLoggedIn && (
-              <div className="relative shrink-0" ref={notifRef}>
-                <button
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    setShowNotifDropdown(!showNotifDropdown);
-                  }}
-                  onClick={(e) => e.preventDefault()}
-                  className="w-10 h-10 rounded-xl bg-[var(--surface-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 cursor-pointer text-[var(--text-color)] relative transition-all duration-200"
-                  title="الإشعارات"
-                  aria-label="الإشعارات"
-                >
-                  <Bell className="h-5 w-5 text-brand-primary stroke-[2]" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-rose-500 text-white font-bold text-[9px] w-4.5 h-4.5 flex items-center justify-center rounded-full border border-[var(--bg-color)] animate-pulse">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-
-                {showNotifDropdown && (
-                  <NotificationDropdown onClose={() => setShowNotifDropdown(false)} alignRight={true} />
-                )}
-              </div>
-            )}
-
-            {/* Theme Toggle Button */}
-            <button
-              onClick={toggleTheme}
-              className="w-10 h-10 rounded-xl bg-[var(--surface-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 cursor-pointer text-[var(--text-color)] transition-all"
-              title="تغيير المظهر"
-              aria-label="تغيير المظهر"
+            {/* Centered Navigation Links */}
+            <div 
+              ref={activeRoleConfig ? responsiveNavContainerRef : undefined}
+              className="hidden md:flex flex-row flex-nowrap items-center justify-center gap-3 lg:gap-5 overflow-hidden whitespace-nowrap py-1 mx-2 flex-1 min-w-0"
             >
-              {theme === 'dark' ? <Sun className="h-5 w-5 text-amber-400 stroke-[2]" /> : <Moon className="h-5 w-5 text-brand-primary stroke-[2]" />}
-            </button>
+              {renderDesktopNavLinks()}
+            </div>
 
-            {/* Auth Buttons */}
-            <div className="hidden md:flex items-center gap-3 shrink-0">
-              {isLoggedIn && user ? (
-                <div className="flex items-center gap-3">
-                  {user.role === 'student' && user.wallet && (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-primary/10 border border-brand-primary/20 rounded-full text-brand-primary text-xs font-bold shadow-sm shrink-0">
-                      <Wallet className="h-3.5 w-3.5 shrink-0" />
-                      <span className="whitespace-nowrap">{user.wallet.balance} ج.م</span>
-                    </div>
-                  )}
-                  
-                  <div className="relative shrink-0" ref={profileDropdownRef}>
-                    <button
-                      data-profile-toggle="true"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        const nextState = !showProfileDropdown;
-                        setShowProfileDropdown(nextState);
-                      }}
-                      className={`flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-bg)] hover:bg-[var(--border-color)]/30 border rounded-xl text-sm transition cursor-pointer text-foreground shrink-0 ${
-                        hasActiveOverflow
-                          ? 'border-brand-primary/40 bg-brand-primary/5 shadow-[0_0_12px_rgba(109,93,252,0.15)]'
-                          : 'border-[var(--border-color)]'
-                      }`}
-                      aria-expanded={showProfileDropdown}
-                      aria-haspopup="menu"
-                      title={hasActiveOverflow ? 'توجد صفحات نشطة في القائمة' : 'قائمة المستخدم'}
-                    >
-                      {user.avatar ? (
-                        <img src={ensureHttps(user.avatar)} alt="Avatar" className="w-6.5 h-6.5 rounded-lg object-cover shrink-0" />
-                      ) : (
-                        <div className="w-6.5 h-6.5 rounded-lg bg-indigo-500/10 text-indigo-400 font-bold flex items-center justify-center text-[10px] uppercase shrink-0">
-                          {user.name.slice(0, 2)}
-                        </div>
-                      )}
-                      <span className="font-bold text-xs text-[var(--text-secondary)] max-w-[100px] sm:max-w-[130px] lg:max-w-[160px] truncate select-none">
-                        {user.name}
+            {/* User Controls & Mobile Toggle */}
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              
+              {/* Notifications Bell */}
+              {isLoggedIn && (
+                <div className="relative shrink-0" ref={notifRef}>
+                  <button
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      setShowNotifDropdown(!showNotifDropdown);
+                    }}
+                    onClick={(e) => e.preventDefault()}
+                    className="w-9 h-9 rounded-full bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 cursor-pointer text-[var(--text-color)] relative transition-all duration-200"
+                    title="الإشعارات"
+                    aria-label="الإشعارات"
+                  >
+                    <Bell className="h-4 w-4 text-[var(--primary-color)] stroke-[2]" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-rose-500 text-white font-bold text-[9px] w-4 h-4 flex items-center justify-center rounded-full border border-[var(--navbar-bg)] animate-pulse">
+                        {unreadCount}
                       </span>
-                      {hasActiveOverflow && (
-                        <span
-                          className="w-2 h-2 rounded-full bg-brand-primary shrink-0 animate-pulse"
-                          title="الصفحة الحالية متوفرة في القائمة"
+                    )}
+                  </button>
+
+                  {showNotifDropdown && (
+                    <NotificationDropdown onClose={() => setShowNotifDropdown(false)} alignRight={true} />
+                  )}
+                </div>
+              )}
+
+              {/* Theme Toggle Button */}
+              <button
+                onClick={toggleTheme}
+                className="w-9 h-9 rounded-full bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 cursor-pointer text-[var(--text-color)] transition-all"
+                title="تغيير المظهر"
+                aria-label="تغيير المظهر"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400 stroke-[2]" /> : <Moon className="h-4 w-4 text-[var(--primary-color)] stroke-[2]" />}
+              </button>
+
+              {/* Auth Buttons */}
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                {isLoggedIn && user ? (
+                  <div className="flex items-center gap-2">
+                    {user.role === 'student' && user.wallet && (
+                      <div className="flex items-center gap-1.5 px-3 py-1 bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/20 rounded-full text-[var(--accent-color)] text-xs font-bold shadow-sm shrink-0">
+                        <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--accent-color)]" />
+                        <span className="whitespace-nowrap">{user.wallet.balance} ج.م</span>
+                      </div>
+                    )}
+                    
+                    <div className="relative shrink-0" ref={profileDropdownRef}>
+                      <button
+                        data-profile-toggle="true"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          const nextState = !showProfileDropdown;
+                          setShowProfileDropdown(nextState);
+                        }}
+                        className={`flex items-center gap-2 px-3 py-1.5 bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border rounded-full text-xs font-bold transition cursor-pointer text-[var(--text-color)] shrink-0 ${
+                          hasActiveOverflow
+                            ? 'border-[var(--primary-color)]/50 bg-[var(--primary-color)]/10 shadow-[0_0_12px_var(--glow-color)]'
+                            : 'border-[var(--border-color)]'
+                        }`}
+                        aria-expanded={showProfileDropdown}
+                        aria-haspopup="menu"
+                        title={hasActiveOverflow ? 'توجد صفحات نشطة في القائمة' : 'قائمة المستخدم'}
+                      >
+                        {user.avatar ? (
+                          <img src={ensureHttps(user.avatar)} alt="Avatar" className="w-6 h-6 rounded-full object-cover shrink-0" />
+                        ) : (
+                          <div className="w-6 h-6 rounded-full bg-[var(--primary-color)]/20 text-[var(--primary-color)] font-bold flex items-center justify-center text-[10px] uppercase shrink-0">
+                            {user.name.slice(0, 2)}
+                          </div>
+                        )}
+                        <span className="font-bold text-xs text-[var(--text-secondary)] max-w-[100px] sm:max-w-[130px] truncate select-none">
+                          {user.name}
+                        </span>
+                        {hasActiveOverflow && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-[var(--primary-color)] shrink-0 animate-pulse"
+                            title="الصفحة الحالية متوفرة في القائمة"
+                          />
+                        )}
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 transition-transform duration-200 ${
+                            showProfileDropdown ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      
+                      {showProfileDropdown && (
+                        <UserProfileDropdown
+                          onClose={() => setShowProfileDropdown(false)}
+                          overflowItems={activeRoleConfig ? overflowItems : undefined}
                         />
                       )}
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 transition-transform duration-200 ${
-                          showProfileDropdown ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    
-                    {showProfileDropdown && (
-                      <UserProfileDropdown
-                        onClose={() => setShowProfileDropdown(false)}
-                        overflowItems={activeRoleConfig ? overflowItems : undefined}
-                      />
-                    )}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <Link to="/login" className="px-4 py-2 text-xs font-bold border border-[var(--border-color)] rounded-xl hover:bg-[var(--surface-bg)] text-foreground transition-all">تسجيل دخول</Link>
-                  <Link to="/register" className="px-4.5 py-2 text-xs font-bold bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl shadow-md shadow-brand-primary/20 active:scale-95 transition-all">حساب جديد</Link>
-                </>
-              )}
-            </div>
-
-            {/* Mobile menu button */}
-            <div className="flex md:hidden">
-              <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="w-10 h-10 rounded-xl bg-[var(--surface-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 text-[var(--text-color)] cursor-pointer transition-all"
-                aria-label="القائمة الجانبية"
-              >
-                {mobileMenuOpen ? (
-                  <X className="h-5 w-5 text-[var(--text-color)] stroke-[2]" />
                 ) : (
-                  <Menu className="h-5 w-5 text-[var(--text-color)] stroke-[2]" />
+                  <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                    <Link 
+                      to="/login" 
+                      className="px-4 sm:px-5 py-2 text-xs sm:text-sm font-black bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white rounded-full shadow-[0_4px_16px_var(--glow-color)] hover:brightness-110 active:scale-95 transition-all whitespace-nowrap"
+                    >
+                      تسجيل الدخول
+                    </Link>
+                    <Link 
+                      to="/register" 
+                      className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-bold bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] hover:border-[var(--primary-color)]/40 text-[var(--text-color)] rounded-full transition-all whitespace-nowrap active:scale-95"
+                    >
+                      إنشاء حساب
+                    </Link>
+                  </div>
                 )}
-              </button>
+              </div>
+
+              {/* Mobile menu button */}
+              <div className="flex md:hidden">
+                <button
+                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                  className="w-9 h-9 rounded-full bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] flex items-center justify-center shrink-0 text-[var(--text-color)] cursor-pointer transition-all"
+                  aria-label="القائمة الجانبية"
+                >
+                  {mobileMenuOpen ? (
+                    <X className="h-4 w-4 text-[var(--text-color)] stroke-[2]" />
+                  ) : (
+                    <Menu className="h-4 w-4 text-[var(--text-color)] stroke-[2]" />
+                  )}
+                </button>
+              </div>
+
             </div>
-
-          </div>
+          </nav>
         </div>
-      </div>
-
-    </nav>
+      </header>
 
     {/* Hidden Off-Screen Measurement Container for Precise Responsive Calculations */}
     {activeRoleConfig && (
@@ -476,15 +413,13 @@ export default function Navbar() {
               {/* Header */}
               <div className="flex justify-between items-center mb-6 pb-4 border-b border-[var(--border-color)]">
                 <div className="flex items-center gap-2.5">
-                  <div className="khotwt-drawer-emblem-box" aria-hidden="true">
-                    <img 
-                      src="/logo.png" 
-                      alt="شعار خطوتك" 
-                      className="khotwt-drawer-emblem-asset" 
-                    />
-                  </div>
+                  <img 
+                    src="/logo.png" 
+                    alt="شعار خطوتك" 
+                    className="h-8 w-8 object-contain shrink-0" 
+                  />
                   <span className="text-lg font-black tracking-tight text-[var(--text-color)] select-none">
-                    <span className="text-brand-primary">خطو</span>تك
+                    <span className="text-[var(--primary-color)]">خطو</span>تك
                   </span>
                 </div>
                 <button 
@@ -558,9 +493,21 @@ export default function Navbar() {
                   </button>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  <Link to="/login" onClick={() => setMobileMenuOpen(false)} className="w-full py-2.5 text-center text-xs font-bold border border-[var(--border-color)] rounded-xl hover:bg-[var(--bg-color)]/30">تسجيل دخول</Link>
-                  <Link to="/register" onClick={() => setMobileMenuOpen(false)} className="w-full py-2.5 text-center text-xs font-bold bg-brand-primary text-white rounded-xl shadow-md">إنشاء حساب</Link>
+                <div className="flex flex-col gap-2.5">
+                  <Link 
+                    to="/login" 
+                    onClick={() => setMobileMenuOpen(false)} 
+                    className="w-full py-2.5 text-center text-xs font-black bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white rounded-xl shadow-[0_4px_16px_var(--glow-color)] transition-all cursor-pointer"
+                  >
+                    تسجيل الدخول
+                  </Link>
+                  <Link 
+                    to="/register" 
+                    onClick={() => setMobileMenuOpen(false)} 
+                    className="w-full py-2.5 text-center text-xs font-bold bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] text-[var(--text-color)] rounded-xl transition-all cursor-pointer"
+                  >
+                    إنشاء حساب
+                  </Link>
                 </div>
               )}
             </div>
