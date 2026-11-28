@@ -85,6 +85,42 @@
   --color-brand-info: var(--info-color);
 }
 
+/* =========================================================================
+   Performance & Stability Optimization for Theme Switching
+   ========================================================================= */
+
+/* Disables transitions globally while the theme class is being toggled */
+.disable-theme-transitions,
+.disable-theme-transitions *,
+.disable-theme-transitions *::before,
+.disable-theme-transitions *::after {
+  -webkit-transition: none !important;
+  -moz-transition: none !important;
+  -o-transition: none !important;
+  -ms-transition: none !important;
+  transition: none !important;
+}
+
+/* Mobile & Low-End GPU optimization for ambient blur circles */
+@media (max-width: 768px) {
+  .fixed.inset-0 [class*="blur-"] {
+    filter: blur(40px) !important;
+    -webkit-filter: blur(40px) !important;
+    transform: translateZ(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Centralized CSS Variables Theme System */
 :root {
   font-family: 'Cairo', 'Inter', system-ui, sans-serif;
@@ -470,13 +506,7 @@ select.teacher-filter-select option {
 
 /* Smooth transition when toggling themes */
 .teacher-theme-transition {
-  transition: background-color 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              background-image 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              border-color 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              color 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              fill 250ms cubic-bezier(0.4, 0, 0.2, 1),
-              stroke 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 /* Form labels visibility assurance */
@@ -540,7 +570,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Interactive elements transition */
 button, a, input, select, textarea {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 /* Custom Scrollbar */
@@ -628,7 +658,7 @@ button, a, input, select, textarea {
   border: 1px solid var(--border-color) !important;
   border-radius: 20px !important;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3) !important;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease !important;
 }
 
 .bg-brand-card:hover {
@@ -1295,11 +1325,6 @@ button, .glow-btn, a[class*="bg-brand-primary"], .px-4.py-2.bg-brand-primary {
 }
 
 /* Redefine card and surface background tokens for all overlays, dialogs, drawers, and modal windows in Dark Mode */
-html:not(.light-theme) .fixed.inset-0,
-html:not(.light-theme) .fixed.inset-y-0,
-html:not(.light-theme) .fixed.inset-x-0,
-html:not(.light-theme) .fixed.top-0,
-html:not(.light-theme) .fixed.bottom-0,
 html:not(.light-theme) [role="dialog"],
 html:not(.light-theme) .modal-content,
 html:not(.light-theme) .modal-card,
@@ -1322,19 +1347,6 @@ html:not(.light-theme) .dark-modal-surface,
 html:not(.light-theme) .modal-content,
 html:not(.light-theme) .modal-card,
 html:not(.light-theme) [role="dialog"],
-html:not(.light-theme) .fixed.inset-0 .bg-brand-card,
-html:not(.light-theme) .fixed.inset-0 .bg-\[var\(--card-bg\)\],
-html:not(.light-theme) .fixed.inset-0 .bg-\[var\(--surface-bg\)\],
-html:not(.light-theme) .fixed.inset-0 [class*="bg-slate-900"],
-html:not(.light-theme) .fixed.inset-0 [class*="bg-slate-950"],
-html:not(.light-theme) .fixed.inset-y-0 .bg-brand-card,
-html:not(.light-theme) .fixed.inset-x-0 .bg-brand-card,
-html:not(.light-theme) .fixed.top-0 .bg-brand-card,
-html:not(.light-theme) .fixed.bottom-0 .bg-brand-card,
-html:not(.light-theme) .fixed.top-0.right-0.w-80,
-html:not(.light-theme) .fixed.top-0.right-0.h-full,
-html:not(.light-theme) .fixed.top-0.left-0.h-screen,
-html:not(.light-theme) .fixed.top-0.right-0.w-\[280px\],
 html:not(.light-theme) aside.fixed {
   background-color: #0F172A !important;
   background-image: none !important;

@@ -213,10 +213,11 @@ export default function Navbar() {
                 <img 
                   src="/logo.png" 
                   alt="شعار خطوتك" 
-                  className="h-8 w-8 sm:h-9 sm:w-9 object-contain shrink-0"
+                  className="h-9 w-9 sm:h-[38px] sm:w-[38px] object-contain shrink-0 drop-shadow-[0_0_8px_rgba(109,93,252,0.3)]"
                 />
-                <span className="text-[20px] sm:text-[23px] font-black tracking-tight select-none leading-none flex items-center">
-                  <span className="text-[var(--primary-color)]">خطو</span><span className="text-[var(--text-color)]">تك</span>
+                <span className="text-[19px] sm:text-[22px] font-black tracking-tight select-none leading-none flex items-center gap-1.5">
+                  <span className="text-[var(--text-secondary)]">منصة</span>
+                  <span className="text-transparent bg-clip-text bg-gradient-to-l from-[#a99bff] to-[var(--primary-color)]">خطوتك</span>
                 </span>
               </Link>
             </div>
@@ -416,10 +417,11 @@ export default function Navbar() {
                   <img 
                     src="/logo.png" 
                     alt="شعار خطوتك" 
-                    className="h-8 w-8 object-contain shrink-0" 
+                    className="h-8 w-8 object-contain shrink-0 drop-shadow-[0_0_8px_rgba(109,93,252,0.3)]" 
                   />
-                  <span className="text-lg font-black tracking-tight text-[var(--text-color)] select-none">
-                    <span className="text-[var(--primary-color)]">خطو</span>تك
+                  <span className="text-lg font-black tracking-tight select-none flex items-center gap-1.5">
+                    <span className="text-[var(--text-secondary)]">منصة</span>
+                    <span className="text-transparent bg-clip-text bg-gradient-to-l from-[#a99bff] to-[var(--primary-color)]">خطوتك</span>
                   </span>
                 </div>
                 <button 

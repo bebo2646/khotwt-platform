@@ -35,10 +35,15 @@
         try {
           var saved = localStorage.getItem('elm_theme');
           var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-          if (saved === 'light' || (!saved && prefersLight)) {
+          var isLight = saved === 'light' || (!saved && prefersLight);
+          if (isLight) {
             document.documentElement.classList.add('light-theme');
           } else {
             document.documentElement.classList.remove('light-theme');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.content = isLight ? '#f5f6fc' : '#0b0d1a';
           }
         } catch (e) {}
       })();
