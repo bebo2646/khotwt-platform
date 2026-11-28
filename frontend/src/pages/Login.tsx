@@ -168,7 +168,7 @@ export default function Login() {
   }, [location.search])
 
   return (
-    <div className="w-full text-[#eef0ff] relative py-6 sm:py-10" dir="rtl">
+    <div className="w-full text-[var(--text-color)] relative py-6 sm:py-10 transition-colors duration-200" dir="rtl">
       <SEO 
         title="تسجيل الدخول | منصة خطوتك"
         description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة كورساتك، ومحاضراتك، واختباراتك التفاعلية."
@@ -181,10 +181,7 @@ export default function Login() {
           
           {/* RIGHT COLUMN (Illustration Panel): on mobile stacks after form */}
           <div 
-            className="order-2 md:order-1 rounded-[30px] border border-white/[0.07] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.4)] min-h-[460px] md:min-h-[520px]"
-            style={{
-              background: 'linear-gradient(160deg, #241463 0%, #2a1a80 55%, #161a3d 100%)'
-            }}
+            className="order-2 md:order-1 auth-illustration-panel rounded-[30px] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden min-h-[460px] md:min-h-[520px]"
           >
             {/* Subtle Dot Pattern Overlay */}
             <div 
@@ -213,7 +210,7 @@ export default function Login() {
 
             {/* Top Chip */}
             <div className="relative z-10">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0e1122]/70 border border-white/12 text-xs text-[#eef0ff] font-bold backdrop-blur-md">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs text-white font-bold backdrop-blur-md">
                 <Sparkles className="w-3.5 h-3.5 text-[#40c9ff]" />
                 <span>مستقبل تعليمي ذكي ومرن</span>
               </div>
@@ -238,7 +235,7 @@ export default function Login() {
             </div>
 
             {/* Bottom Glass Caption */}
-            <div className="relative z-10 p-4 rounded-[18px] bg-[#0b0d1a]/55 border border-white/12 backdrop-blur-md space-y-2.5 text-xs text-[#eef0ff]">
+            <div className="relative z-10 p-4 rounded-[18px] bg-black/25 border border-white/15 backdrop-blur-md space-y-2.5 text-xs text-white">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#40c9ff] shrink-0" />
                 <span className="font-semibold">مشاهدة مشفرة بدون تقطيع</span>
@@ -251,13 +248,13 @@ export default function Login() {
           </div>
 
           {/* LEFT COLUMN (Form Panel): on mobile stacks first */}
-          <div className="order-1 md:order-2 bg-[#141832] border border-white/[0.07] rounded-[30px] p-7 sm:p-11 shadow-[0_20px_50px_rgba(0,0,0,0.4)] flex flex-col justify-center">
+          <div className="order-1 md:order-2 bg-[var(--card-bg)] border border-[var(--card-border)] rounded-[30px] p-7 sm:p-11 shadow-[var(--card-shadow)] flex flex-col justify-center transition-colors duration-200">
             
             {/* Subtle Inline Link above heading */}
             <div className="mb-4">
               <Link
                 to="/"
-                className="inline-flex items-center gap-1 text-[13px] text-[#8b90b8] hover:text-[#eef0ff] font-medium transition-colors group"
+                className="inline-flex items-center gap-1 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium transition-colors group"
               >
                 <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
                 <span>العودة للرئيسية</span>
@@ -266,24 +263,24 @@ export default function Login() {
 
             {/* Form Title & Subtitle */}
             <div className="space-y-1.5 text-right mb-6">
-              <h1 className="text-2xl sm:text-[28px] font-black text-[#eef0ff]">تسجيل الدخول</h1>
-              <p className="text-xs sm:text-[13px] text-[#8b90b8]">أدخل بريدك أو رقم الطالب للوصول لكورساتك</p>
+              <h1 className="text-2xl sm:text-[28px] font-black text-[var(--text-color)]">تسجيل الدخول</h1>
+              <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">أدخل بريدك أو رقم الطالب للوصول لكورساتك</p>
             </div>
 
             {/* Error Alert */}
             {apiError && (
-              <div className="mb-6 p-3.5 bg-rose-500/15 border border-rose-500/30 text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="mb-6 p-3.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 dark:text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
                 <span className="font-semibold">{apiError}</span>
               </div>
             )}
 
-            {/* Form Fields with Underline Style & 24px vertical rhythm */}
+            {/* Form Fields */}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 text-right">
               
-              {/* Identifier Field (Underline Style) */}
+              {/* Identifier Field */}
               <div className="space-y-1.5">
-                <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">البريد الإلكتروني أو رقم الطالب</label>
+                <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">البريد الإلكتروني أو رقم الطالب</label>
                 <div className="relative">
                   <input
                     type="text"
@@ -292,22 +289,22 @@ export default function Login() {
                     {...register('identifier', { 
                       required: 'يرجى إدخال البريد الإلكتروني أو رقم الطالب.', 
                     })}
-                    className={`w-full bg-transparent border-b-2 ${
-                      errors.identifier ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                    } py-2.5 pl-9 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                    className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                      errors.identifier ? 'is-error' : ''
+                    }`}
                   />
-                  <Mail className="absolute left-1.5 bottom-3 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                 </div>
                 {errors.identifier && (
-                  <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.identifier.message}</p>
+                  <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.identifier.message}</p>
                 )}
               </div>
 
-              {/* Password Field (Underline Style) */}
+              {/* Password Field */}
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea]">كلمة المرور</label>
-                  <Link to="/forgot-password" className="text-xs text-[#40c9ff] hover:text-[#6D5DFC] font-bold transition-colors">
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)]">كلمة المرور</label>
+                  <Link to="/forgot-password" className="text-xs text-[var(--primary-color)] hover:text-[var(--accent-color)] font-bold transition-colors">
                     نسيت كلمة السر؟
                   </Link>
                 </div>
@@ -322,24 +319,24 @@ export default function Login() {
                         message: 'كلمة المرور يجب ألا تقل عن 6 أحرف.'
                       }
                     })}
-                    className={`w-full bg-transparent border-b-2 ${
-                      errors.password ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                    } py-2.5 pl-14 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                    className={`auth-input w-full py-3 pl-16 pr-3.5 text-sm ${
+                      errors.password ? 'is-error' : ''
+                    }`}
                   />
-                  <div className="absolute left-1.5 bottom-2.5 flex items-center gap-1.5">
+                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="p-1 text-[#8b90b8] hover:text-[#eef0ff] transition-colors cursor-pointer"
+                      className="p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer"
                       aria-label="إظهار أو إخفاء كلمة المرور"
                     >
-                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
-                    <Lock className="w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <Lock className="w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                 </div>
                 {errors.password && (
-                  <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.password.message}</p>
+                  <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.password.message}</p>
                 )}
               </div>
 
@@ -352,8 +349,8 @@ export default function Login() {
                   onClick={() => setRememberMe(!rememberMe)}
                   className={`w-[52px] h-[30px] rounded-full p-1 transition-all duration-300 relative shrink-0 cursor-pointer ${
                     rememberMe 
-                      ? 'bg-gradient-to-r from-[#6D5DFC] to-[#4a2ee0] shadow-[0_0_14px_rgba(109,93,252,0.5)]' 
-                      : 'bg-[#1e2447] border border-white/10'
+                      ? 'bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] shadow-[0_0_14px_var(--glow-color)]' 
+                      : 'bg-[var(--card-inner-bg)] border border-[var(--border-color)]'
                   }`}
                 >
                   <span
@@ -364,7 +361,7 @@ export default function Login() {
                 </button>
                 <span 
                   onClick={() => setRememberMe(!rememberMe)}
-                  className="text-[13.5px] text-[#c6c9ea] hover:text-[#eef0ff] font-medium cursor-pointer transition-colors"
+                  className="text-[13.5px] text-[var(--text-secondary)] hover:text-[var(--text-color)] font-medium cursor-pointer transition-colors"
                 >
                   تذكر بياناتي على هذا الجهاز
                 </span>
@@ -374,7 +371,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-4 py-3.5 px-6 rounded-[16px] font-black text-[16.5px] text-white bg-gradient-to-r from-[#6D5DFC] to-[#4a2ee0] hover:brightness-110 shadow-[0_12px_26px_rgba(109,93,252,0.45)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full mt-4 py-3.5 px-6 rounded-[16px] font-black text-[16.5px] text-white bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 shadow-[0_12px_26px_var(--glow-color)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {submitting ? (
                   <>
@@ -388,9 +385,9 @@ export default function Login() {
             </form>
 
             {/* Bottom Switch to Register with Divider */}
-            <div className="border-t border-white/[0.08] mt-7 pt-5 text-center text-xs sm:text-[13px] text-[#8b90b8]">
+            <div className="border-t border-[var(--border-color)] mt-7 pt-5 text-center text-xs sm:text-[13px] text-[var(--text-muted)]">
               <span>معندكش حساب؟ </span>
-              <Link to="/register" className="text-[#a99bff] font-black hover:text-[#40c9ff] hover:underline transition-colors mr-1">
+              <Link to="/register" className="text-[var(--primary-color)] font-black hover:text-[var(--accent-color)] hover:underline transition-colors mr-1">
                 اعمل حساب جديد
               </Link>
             </div>

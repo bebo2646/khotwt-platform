@@ -169,7 +169,7 @@ export default function Register() {
   }
 
   return (
-    <div className="w-full text-[#eef0ff] relative py-6 sm:py-10" dir="rtl">
+    <div className="w-full text-[var(--text-color)] relative py-6 sm:py-10 transition-colors duration-200" dir="rtl">
       <SEO 
         title="إنشاء حساب جديد | منصة خطوتك"
         description="سجل حساب طالب جديد في منصة خطوتك التعليمية لتتمكن من الاشتراك في الكورسات وحل الاختبارات ومتابعة دراستك مباشرة."
@@ -182,10 +182,7 @@ export default function Register() {
           
           {/* RIGHT COLUMN (Illustration Panel): on mobile stacks after form */}
           <div 
-            className="order-2 lg:order-1 rounded-[30px] border border-white/[0.07] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.4)] min-h-[500px]"
-            style={{
-              background: 'linear-gradient(160deg, #241463 0%, #2a1a80 55%, #161a3d 100%)'
-            }}
+            className="order-2 lg:order-1 auth-illustration-panel rounded-[30px] p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden min-h-[500px]"
           >
             {/* Dot Pattern Overlay */}
             <div 
@@ -221,7 +218,7 @@ export default function Register() {
               </div>
 
               {/* Floating Glass Chip */}
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0e1122]/70 border border-white/12 text-xs text-[#eef0ff] font-bold backdrop-blur-md">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs text-white font-bold backdrop-blur-md">
                 <Sparkles className="w-3.5 h-3.5 text-[#40c9ff]" />
                 <span>بوابة الطلاب المتفوقين</span>
               </div>
@@ -240,25 +237,25 @@ export default function Register() {
               </p>
             </div>
 
-            {/* Bottom 2 Feature Cards (Restyled as Glass Cards) */}
+            {/* Bottom 2 Feature Cards */}
             <div className="relative z-10 space-y-3">
-              <div className="flex items-center gap-3.5 p-3.5 rounded-[18px] bg-[#0b0d1a]/55 border border-white/12 backdrop-blur-md">
+              <div className="flex items-center gap-3.5 p-3.5 rounded-[18px] bg-black/25 border border-white/15 backdrop-blur-md">
                 <div className="w-[42px] h-[42px] rounded-xl bg-[#6D5DFC]/20 border border-[#6D5DFC]/30 flex items-center justify-center text-[#40c9ff] shrink-0">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div className="text-right">
-                  <h4 className="font-bold text-xs text-[#eef0ff]">حماية الخصوصية والأمان</h4>
-                  <p className="text-[11px] text-[#8b90b8] font-medium leading-normal mt-0.5">تشفير تام للبيانات، وسرية معلومات التواصل الشخصية ومعلومات أولياء الأمور.</p>
+                  <h4 className="font-bold text-xs text-white">حماية الخصوصية والأمان</h4>
+                  <p className="text-[11px] text-[#c6c9ea] font-medium leading-normal mt-0.5">تشفير تام للبيانات، وسرية معلومات التواصل الشخصية ومعلومات أولياء الأمور.</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3.5 p-3.5 rounded-[18px] bg-[#0b0d1a]/55 border border-white/12 backdrop-blur-md">
+              <div className="flex items-center gap-3.5 p-3.5 rounded-[18px] bg-black/25 border border-white/15 backdrop-blur-md">
                 <div className="w-[42px] h-[42px] rounded-xl bg-[#6D5DFC]/20 border border-[#6D5DFC]/30 flex items-center justify-center text-[#40c9ff] shrink-0">
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <div className="text-right">
-                  <h4 className="font-bold text-xs text-[#eef0ff]">بيئة علمية خالية من الإعلانات</h4>
-                  <p className="text-[11px] text-[#8b90b8] font-medium leading-normal mt-0.5">تركيز كامل بنسبة 100% على الدروس والامتحانات والمناهج بدون أي مشتتات.</p>
+                  <h4 className="font-bold text-xs text-white">بيئة علمية خالية من الإعلانات</h4>
+                  <p className="text-[11px] text-[#c6c9ea] font-medium leading-normal mt-0.5">تركيز كامل بنسبة 100% على الدروس والامتحانات والمناهج بدون أي مشتتات.</p>
                 </div>
               </div>
             </div>
@@ -266,23 +263,23 @@ export default function Register() {
           </div>
 
           {/* LEFT COLUMN (Form Card): on mobile stacks first */}
-          <div className="order-1 lg:order-2 bg-[#141832] border border-white/[0.07] rounded-[30px] p-6 sm:p-9 shadow-[0_20px_50px_rgba(0,0,0,0.4)] flex flex-col justify-center">
+          <div className="order-1 lg:order-2 bg-[var(--card-bg)] border border-[var(--card-border)] rounded-[30px] p-6 sm:p-9 shadow-[var(--card-shadow)] flex flex-col justify-center transition-colors duration-200">
             
             {/* Header: Title & Subtitle without duplicate logo */}
             <div className="space-y-1 text-right mb-6">
-              <h2 className="text-2xl sm:text-[26px] font-black text-[#eef0ff]">حساب طالب جديد</h2>
-              <p className="text-xs sm:text-[13px] text-[#8b90b8]">سجل حسابك كطالب الآن وابدأ رحلة التفوق مع أكبر المدرسين.</p>
+              <h2 className="text-2xl sm:text-[26px] font-black text-[var(--text-color)]">حساب طالب جديد</h2>
+              <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">سجل حسابك كطالب الآن وابدأ رحلة التفوق مع أكبر المدرسين.</p>
             </div>
 
             {/* Error Alert */}
             {apiError && (
-              <div className="mb-6 p-3.5 bg-rose-500/15 border border-rose-500/30 text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="mb-6 p-3.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 dark:text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
                 <span className="font-semibold">{apiError}</span>
               </div>
             )}
 
-            {/* Registration Form with 2-Column Grid Underline Inputs */}
+            {/* Registration Form with 2-Column Grid */}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 text-right">
               
               {/* Row 1: Name & Email */}
@@ -290,26 +287,26 @@ export default function Register() {
                 
                 {/* Full Name */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">الاسم بالكامل</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">الاسم بالكامل</label>
                   <div className="relative">
                     <input
                       type="text"
                       placeholder="مثال: أحمد علي..."
                       {...register('name', { required: 'الاسم بالكامل مطلوب لإنشاء الحساب.' })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.name ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-9 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                        errors.name ? 'is-error' : ''
+                      }`}
                     />
-                    <User className="absolute left-1.5 bottom-3 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.name && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.name.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.name.message}</p>
                   )}
                 </div>
 
                 {/* Email */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">البريد الإلكتروني</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">البريد الإلكتروني</label>
                   <div className="relative">
                     <input
                       type="email"
@@ -321,14 +318,14 @@ export default function Register() {
                           message: 'البريد الإلكتروني المدخل غير صالح.'
                         }
                       })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.email ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-9 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                        errors.email ? 'is-error' : ''
+                      }`}
                     />
-                    <Mail className="absolute left-1.5 bottom-3 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.email && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.email.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.email.message}</p>
                   )}
                 </div>
 
@@ -339,7 +336,7 @@ export default function Register() {
                 
                 {/* Personal Phone */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">رقم الهاتف الشخصي</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">رقم الهاتف الشخصي</label>
                   <div className="relative">
                     <input
                       type="tel"
@@ -359,20 +356,20 @@ export default function Register() {
                           return true
                         }
                       })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.phone ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-9 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                        errors.phone ? 'is-error' : ''
+                      }`}
                     />
-                    <Phone className="absolute left-1.5 bottom-3 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.phone && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.phone.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.phone.message}</p>
                   )}
                 </div>
 
                 {/* Parent Phone */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">رقم هاتف ولي الأمر</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">رقم هاتف ولي الأمر</label>
                   <div className="relative">
                     <input
                       type="tel"
@@ -392,54 +389,52 @@ export default function Register() {
                           return true
                         }
                       })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.parent_phone ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-9 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                        errors.parent_phone ? 'is-error' : ''
+                      }`}
                     />
-                    <Phone className="absolute left-1.5 bottom-3 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.parent_phone && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.parent_phone.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.parent_phone.message}</p>
                   )}
                 </div>
 
               </div>
 
-              {/* Row 3: Selects for Stage & Grade (Dark Boxed Style) */}
+              {/* Row 3: Selects for Stage & Grade */}
               <div className="space-y-1.5">
-                <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">المرحلة الدراسية والصف</label>
+                <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">المرحلة الدراسية والصف</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-[22px] gap-y-3.5">
                   
                   {/* Stage */}
                   <div className="relative">
                     <select
                       {...register('stage', { required: 'يرجى تحديد المرحلة الدراسية.' })}
-                      className="w-full appearance-none bg-[#0e1122] border border-white/12 rounded-[14px] px-4 py-3 text-sm text-[#eef0ff] focus:outline-none focus:border-[#6D5DFC] transition-colors cursor-pointer"
-                      style={{ colorScheme: 'dark' }}
+                      className="auth-input w-full appearance-none px-4 py-3 text-sm cursor-pointer"
                     >
                       {activeStages.map((stage) => (
-                        <option key={stage.id || stage.slug} value={stage.slug} className="bg-[#0e1122] text-[#eef0ff]">
+                        <option key={stage.id || stage.slug} value={stage.slug} className="bg-[var(--card-bg)] text-[var(--text-color)]">
                           {stage.name}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <ChevronDown className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
 
                   {/* Grade */}
                   <div className="relative">
                     <select
                       {...register('grade', { required: 'الصف الدراسي مطلوب.' })}
-                      className="w-full appearance-none bg-[#0e1122] border border-white/12 rounded-[14px] px-4 py-3 text-sm text-[#eef0ff] focus:outline-none focus:border-[#6D5DFC] transition-colors cursor-pointer"
-                      style={{ colorScheme: 'dark' }}
+                      className="auth-input w-full appearance-none px-4 py-3 text-sm cursor-pointer"
                     >
                       {availableGrades.map((grade) => (
-                        <option key={grade.id || grade.slug} value={grade.slug} className="bg-[#0e1122] text-[#eef0ff]">
+                        <option key={grade.id || grade.slug} value={grade.slug} className="bg-[var(--card-bg)] text-[var(--text-color)]">
                           {grade.name}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                    <ChevronDown className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
 
                 </div>
@@ -447,28 +442,28 @@ export default function Register() {
 
               {/* Row 4: Student Type Selectable Cards */}
               <div className="space-y-1.5">
-                <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">نوع الطالب (طريقة الدراسة المفضلة)</label>
+                <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">نوع الطالب (طريقة الدراسة المفضلة)</label>
                 <div className="grid grid-cols-2 gap-3.5">
                   
                   {/* Online Student Card */}
                   <label 
                     className={`flex items-center justify-between p-3.5 sm:p-4 rounded-[16px] cursor-pointer transition-all duration-200 select-none border ${
                       studentType === 'online'
-                        ? 'border-[#6D5DFC] bg-[#6D5DFC]/12 shadow-[0_0_15px_rgba(109,93,252,0.15)]'
-                        : 'border-white/10 bg-[#0e1122]/50 hover:bg-[#0e1122]/80 hover:border-white/20'
+                        ? 'border-[var(--primary-color)] bg-[var(--primary-color)]/10 shadow-[0_0_15px_var(--glow-color)]'
+                        : 'border-[var(--border-color)] bg-[var(--card-inner-bg)]/50 hover:bg-[var(--card-inner-bg)] hover:border-[var(--border-color)]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className={`w-[19px] h-[19px] rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                        studentType === 'online' ? 'border-[#6D5DFC]' : 'border-[#5a5f8c]'
+                        studentType === 'online' ? 'border-[var(--primary-color)]' : 'border-[var(--text-muted)]'
                       }`}>
                         {studentType === 'online' && (
-                          <div className="w-[9px] h-[9px] rounded-full bg-[#6D5DFC]" />
+                          <div className="w-[9px] h-[9px] rounded-full bg-[var(--primary-color)]" />
                         )}
                       </div>
                       <div className="text-right">
-                        <span className="text-xs sm:text-sm font-bold text-[#eef0ff] block">طالب أونلاين</span>
-                        <span className="text-[10px] text-[#8b90b8] block mt-0.5">Online Student</span>
+                        <span className="text-xs sm:text-sm font-bold text-[var(--text-color)] block">طالب أونلاين</span>
+                        <span className="text-[10px] text-[var(--text-muted)] block mt-0.5">Online Student</span>
                       </div>
                     </div>
                     <input
@@ -477,28 +472,28 @@ export default function Register() {
                       {...register('student_type', { required: 'يرجى تحديد نوع الطالب.' })}
                       className="sr-only"
                     />
-                    <Globe className="w-4 h-4 text-[#40c9ff] shrink-0" />
+                    <Globe className="w-4 h-4 text-[var(--accent-color)] shrink-0" />
                   </label>
 
                   {/* Center Student Card */}
                   <label 
                     className={`flex items-center justify-between p-3.5 sm:p-4 rounded-[16px] cursor-pointer transition-all duration-200 select-none border ${
                       studentType === 'center'
-                        ? 'border-[#6D5DFC] bg-[#6D5DFC]/12 shadow-[0_0_15px_rgba(109,93,252,0.15)]'
-                        : 'border-white/10 bg-[#0e1122]/50 hover:bg-[#0e1122]/80 hover:border-white/20'
+                        ? 'border-[var(--primary-color)] bg-[var(--primary-color)]/10 shadow-[0_0_15px_var(--glow-color)]'
+                        : 'border-[var(--border-color)] bg-[var(--card-inner-bg)]/50 hover:bg-[var(--card-inner-bg)] hover:border-[var(--border-color)]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className={`w-[19px] h-[19px] rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                        studentType === 'center' ? 'border-[#6D5DFC]' : 'border-[#5a5f8c]'
+                        studentType === 'center' ? 'border-[var(--primary-color)]' : 'border-[var(--text-muted)]'
                       }`}>
                         {studentType === 'center' && (
-                          <div className="w-[9px] h-[9px] rounded-full bg-[#6D5DFC]" />
+                          <div className="w-[9px] h-[9px] rounded-full bg-[var(--primary-color)]" />
                         )}
                       </div>
                       <div className="text-right">
-                        <span className="text-xs sm:text-sm font-bold text-[#eef0ff] block">طالب سنتر</span>
-                        <span className="text-[10px] text-[#8b90b8] block mt-0.5">Center Student</span>
+                        <span className="text-xs sm:text-sm font-bold text-[var(--text-color)] block">طالب سنتر</span>
+                        <span className="text-[10px] text-[var(--text-muted)] block mt-0.5">Center Student</span>
                       </div>
                     </div>
                     <input
@@ -507,12 +502,12 @@ export default function Register() {
                       {...register('student_type', { required: 'يرجى تحديد نوع الطالب.' })}
                       className="sr-only"
                     />
-                    <Building2 className="w-4 h-4 text-[#8b90b8] shrink-0" />
+                    <Building2 className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   </label>
 
                 </div>
                 {errors.student_type && (
-                  <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.student_type.message}</p>
+                  <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.student_type.message}</p>
                 )}
               </div>
 
@@ -521,7 +516,7 @@ export default function Register() {
                 
                 {/* Password */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">كلمة المرور</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">كلمة المرور</label>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
@@ -533,30 +528,30 @@ export default function Register() {
                           message: 'يجب ألا تقل عن 6 أحرف.'
                         }
                       })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.password ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-14 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-16 pr-3.5 text-sm ${
+                        errors.password ? 'is-error' : ''
+                      }`}
                     />
-                    <div className="absolute left-1.5 bottom-2.5 flex items-center gap-1.5">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="p-1 text-[#8b90b8] hover:text-[#eef0ff] transition-colors cursor-pointer"
+                        className="p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer"
                         aria-label="إظهار أو إخفاء كلمة المرور"
                       >
-                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
-                      <Lock className="w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                      <Lock className="w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                     </div>
                   </div>
                   {errors.password && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.password.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.password.message}</p>
                   )}
                 </div>
 
                 {/* Confirm Password */}
                 <div className="space-y-1.5">
-                  <label className="text-[13.5px] font-semibold text-[#c6c9ea] block">تأكيد كلمة المرور</label>
+                  <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">تأكيد كلمة المرور</label>
                   <div className="relative">
                     <input
                       type={showConfirmPassword ? 'text' : 'password'}
@@ -565,24 +560,24 @@ export default function Register() {
                         required: 'تأكيد كلمة المرور مطلوب.',
                         validate: (value) => value === password || 'كلمات المرور غير متطابقة.'
                       })}
-                      className={`w-full bg-transparent border-b-2 ${
-                        errors.password_confirmation ? 'border-rose-500' : 'border-white/[0.14] focus:border-[#6D5DFC]'
-                      } py-2.5 pl-14 pr-1 text-sm text-[#eef0ff] placeholder-[#6d7194] focus:outline-none transition-colors`}
+                      className={`auth-input w-full py-3 pl-16 pr-3.5 text-sm ${
+                        errors.password_confirmation ? 'is-error' : ''
+                      }`}
                     />
-                    <div className="absolute left-1.5 bottom-2.5 flex items-center gap-1.5">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="p-1 text-[#8b90b8] hover:text-[#eef0ff] transition-colors cursor-pointer"
+                        className="p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer"
                         aria-label="إظهار أو إخفاء كلمة المرور"
                       >
-                        {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
-                      <Lock className="w-4 h-4 text-[#8b90b8] pointer-events-none" />
+                      <Lock className="w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                     </div>
                   </div>
                   {errors.password_confirmation && (
-                    <p className="text-[11px] text-rose-400 font-medium pt-1">{errors.password_confirmation.message}</p>
+                    <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.password_confirmation.message}</p>
                   )}
                 </div>
 
@@ -592,7 +587,7 @@ export default function Register() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-4 py-3.5 px-6 rounded-[16px] font-black text-[16.5px] text-white bg-gradient-to-r from-[#6D5DFC] to-[#4a2ee0] hover:brightness-110 shadow-[0_12px_26px_rgba(109,93,252,0.45)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full mt-4 py-3.5 px-6 rounded-[16px] font-black text-[16.5px] text-white bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 shadow-[0_12px_26px_var(--glow-color)] active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {submitting ? (
                   <>
@@ -607,9 +602,9 @@ export default function Register() {
             </form>
 
             {/* Bottom Switch to Login with Divider */}
-            <div className="border-t border-white/[0.08] mt-7 pt-5 text-center text-xs sm:text-[13px] text-[#8b90b8]">
+            <div className="border-t border-[var(--border-color)] mt-7 pt-5 text-center text-xs sm:text-[13px] text-[var(--text-muted)]">
               <span>لديك حساب بالفعل على المنصة؟ </span>
-              <Link to="/login" className="text-[#a99bff] font-black hover:text-[#40c9ff] hover:underline transition-colors mr-1">
+              <Link to="/login" className="text-[var(--primary-color)] font-black hover:text-[var(--accent-color)] hover:underline transition-colors mr-1">
                 سجل دخولك من هنا
               </Link>
             </div>
