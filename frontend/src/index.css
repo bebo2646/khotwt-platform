@@ -973,6 +973,11 @@ html, body {
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3) !important;
 }
 
+[data-teacher-id],
+[data-course-id] {
+  padding: 0 !important;
+}
+
 /* Spacing and gap consistency */
 .gap-6, .gap-8, .gap-x-6, .gap-y-6, .gap-x-8, .gap-y-8 {
   gap: 24px !important;

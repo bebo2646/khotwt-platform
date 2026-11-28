@@ -177,7 +177,7 @@ export default function Teachers() {
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-              <div key={i} className="h-[360px] rounded-[24px] bg-[var(--card-bg)] border border-[var(--border-color)] animate-pulse" />
+              <div key={i} className="h-[430px] rounded-[26px] bg-[var(--card-bg)] border border-[var(--border-color)] animate-pulse" />
             ))}
           </div>
         ) : filteredTeachers.length === 0 ? (
