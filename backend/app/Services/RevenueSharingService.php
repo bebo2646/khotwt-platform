@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
 class RevenueSharingService
 {
     /**
-     * Process a purchase or code activation, split revenue, and record financials.
+     * Process a purchase or code activation, split revenue from amount_paid in piasters,
+     * and record into money_ledger (single source of truth) + legacy tables.
      */
     public static function handlePurchase(
         $studentId,
@@ -29,51 +30,55 @@ class RevenueSharingService
         $originalPrice = null,
         $discountAmount = 0.00
     ) {
-        $amount = (float)$amount;
-        if ($amount <= 0) {
-            // Still log free items as zero earnings records for completeness
-            $amount = 0.00;
-        }
+        $amount = max(0.0, (float) $amount);
+        $amountPiasters = (int) round($amount * 100);
 
         try {
             DB::beginTransaction();
 
-            $subscription = TeacherSubscription::where('teacher_id', $teacherId)->with('plan')->first();
-            
-            $commissionPercent = 0.00;
-            $isRevenueShare = false;
-            $autoExpand = false;
+            $subscription = $teacherId
+                ? TeacherSubscription::where('teacher_id', $teacherId)->with('plan')->first()
+                : null;
 
-            if ($subscription && $subscription->plan) {
-                if ($subscription->plan->billing_type === 'revenue_sharing') {
-                    $commissionPercent = (float)($subscription->plan->commission_percentage ?? 20.00);
-                    $isRevenueShare = true;
-                    $autoExpand = (bool)($subscription->auto_expand_storage ?? true);
-                }
+            // Resolve commission percentage from plan (if revenue_sharing) or platform_settings
+            $commissionPercent = MoneyLedgerService::resolveCommissionRate($teacherId ? (int) $teacherId : null);
+            $isRevenueShare = $subscription && $subscription->plan && $subscription->plan->billing_type === 'revenue_sharing';
+            $autoExpand = $isRevenueShare && (bool) ($subscription->auto_expand_storage ?? true);
+
+            // Compute shares strictly from amount_paid in integer piasters
+            if (empty($teacherId)) {
+                $platformPiasters = $amountPiasters;
+                $teacherPiasters = 0;
+                $commissionPercent = $amountPiasters > 0 ? 100.0 : 0.0;
+            } else {
+                $platformPiasters = (int) round($amountPiasters * ($commissionPercent / 100));
+                $teacherPiasters = $amountPiasters - $platformPiasters;
             }
 
-            $platformAmount = round($amount * ($commissionPercent / 100), 2);
-            $teacherAmount = round($amount - $platformAmount, 2);
+            $platformAmount = round($platformPiasters / 100, 2);
+            $teacherAmount = round($teacherPiasters / 100, 2);
 
-            $storedOriginalPrice = $originalPrice !== null ? (float)$originalPrice : $amount;
-            $storedDiscountAmount = (float)$discountAmount;
+            $storedOriginalPrice = $originalPrice !== null ? (float) $originalPrice : $amount;
+            $storedDiscountAmount = (float) $discountAmount;
 
-            // 1. Create Teacher Earning record
-            $teacherEarning = TeacherEarning::create([
-                'teacher_id' => $teacherId,
-                'amount' => $teacherAmount,
-                'course_id' => $courseId,
-                'package_id' => $packageId,
-                'lesson_id' => $lessonId,
-                'exam_id' => $examId,
-                'purchase_code_id' => $purchaseCodeId,
-                'student_id' => $studentId,
-                'source' => $purchaseCodeId ? 'code_activation' : 'direct_purchase',
-                'status' => 'pending', // Pending payout
-            ]);
+            // 1. Legacy Teacher Earning record
+            if ($teacherId) {
+                TeacherEarning::create([
+                    'teacher_id' => $teacherId,
+                    'amount' => $teacherAmount,
+                    'course_id' => $courseId,
+                    'package_id' => $packageId,
+                    'lesson_id' => $lessonId,
+                    'exam_id' => $examId,
+                    'purchase_code_id' => $purchaseCodeId,
+                    'student_id' => $studentId,
+                    'source' => $purchaseCodeId ? 'code_activation' : 'direct_purchase',
+                    'status' => 'pending',
+                ]);
+            }
 
-            // 2. Create Platform Earning record
-            $platformEarning = PlatformEarning::create([
+            // 2. Legacy Platform Earning record
+            PlatformEarning::create([
                 'teacher_id' => $teacherId,
                 'amount' => $platformAmount,
                 'course_id' => $courseId,
@@ -85,7 +90,7 @@ class RevenueSharingService
                 'source' => $purchaseCodeId ? 'code_activation' : 'direct_purchase',
             ]);
 
-            // 3. Create Payment History record with price snapshot
+            // 3. Payment History record with price snapshot
             $paymentHistory = PaymentHistory::create([
                 'student_id' => $studentId,
                 'teacher_id' => $teacherId,
@@ -102,11 +107,45 @@ class RevenueSharingService
                 'status' => 'paid',
             ]);
 
-            // 4. Create Audit Log
+            // 4. Authoritative Money Ledger entry (teacher_share + platform_share = amount_paid)
+            $eventType = 'course_sale';
+            if ($purchaseCodeId || $paymentMethod === 'code') {
+                $eventType = 'student_code_redemption';
+            } elseif ($examId) {
+                $eventType = 'exam_sale';
+            } elseif ($packageId) {
+                $eventType = 'package_sale';
+            } elseif ($lessonId) {
+                $eventType = 'lesson_sale';
+            }
+
+            MoneyLedgerService::recordEvent([
+                'event_type' => $eventType,
+                'amount_paid_piasters' => $amountPiasters,
+                'teacher_share_piasters' => $teacherPiasters,
+                'platform_share_piasters' => $platformPiasters,
+                'commission_rate' => $commissionPercent,
+                'teacher_id' => $teacherId,
+                'student_id' => $studentId,
+                'course_id' => $courseId,
+                'package_id' => $packageId,
+                'lesson_id' => $lessonId,
+                'exam_id' => $examId,
+                'purchase_code_id' => $purchaseCodeId,
+                'payment_method' => $paymentMethod,
+                'source_table' => 'payment_histories',
+                'source_id' => $paymentHistory->id,
+                'description' => $purchaseCodeId
+                    ? "تفعيل كود شراء بقيمة {$amount} ج.م"
+                    : "شراء مباشر من المحفظة بقيمة {$amount} ج.م",
+                'occurred_at' => now(),
+            ]);
+
+            // 5. Audit Log
             $student = User::find($studentId);
-            $teacher = User::find($teacherId);
-            $actionStr = $purchaseCodeId 
-                ? "تفعيل كود شراء بقيمة {$amount} ج.م" 
+            $teacher = $teacherId ? User::find($teacherId) : null;
+            $actionStr = $purchaseCodeId
+                ? "تفعيل كود شراء بقيمة {$amount} ج.م"
                 : "شراء مباشر من المحفظة بقيمة {$amount} ج.م";
 
             PurchaseAuditLog::create([
@@ -114,7 +153,7 @@ class RevenueSharingService
                 'action' => $actionStr,
                 'details' => json_encode([
                     'student_name' => $student ? $student->name : 'Unknown',
-                    'teacher_name' => $teacher ? $teacher->name : 'Unknown',
+                    'teacher_name' => $teacher ? $teacher->name : 'Platform',
                     'amount' => $amount,
                     'original_price' => $storedOriginalPrice,
                     'discount_amount' => $storedDiscountAmount,
@@ -130,12 +169,10 @@ class RevenueSharingService
                 'ip_address' => request()->ip(),
             ]);
 
-            // 5. Storage Auto-expansion logic
+            // 6. Storage Auto-expansion logic
             if ($isRevenueShare && $autoExpand && $amount > 0) {
-                // Growth rate: 0.1 GB for every 10 EGP of purchase (1 GB for every 100 EGP)
                 $gbIncrease = $amount * 0.01;
                 $subscription->increment('allocated_storage_from_sales', $gbIncrease);
-                
                 Log::info("Storage auto-expanded for Teacher ID {$teacherId} by {$gbIncrease} GB due to sale of amount {$amount}.");
             }
 
@@ -145,7 +182,7 @@ class RevenueSharingService
             DB::rollBack();
             Log::error("Error in RevenueSharingService::handlePurchase: " . $e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
-                'params' => func_get_args()
+                'params' => func_get_args(),
             ]);
             return false;
         }

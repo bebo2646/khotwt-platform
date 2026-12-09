@@ -40,6 +40,14 @@ class SubscriptionPlan extends Model
         'max_codes_limit',
         'most_popular',
         'recommended',
+        // Unified SaaS subscription fields (piasters)
+        'student_cap',
+        'extra_student_price_piasters',
+        'annual_discount_percent',
+        'video_gb_limit',
+        'storage_gb_limit',
+        'features',
+        'is_recommended',
     ];
 
     protected $casts = [
@@ -61,6 +69,13 @@ class SubscriptionPlan extends Model
         'max_codes_limit' => 'integer',
         'most_popular' => 'boolean',
         'recommended' => 'boolean',
+        'student_cap' => 'integer',
+        'extra_student_price_piasters' => 'integer',
+        'annual_discount_percent' => 'integer',
+        'video_gb_limit' => 'float',
+        'storage_gb_limit' => 'float',
+        'features' => 'array',
+        'is_recommended' => 'boolean',
     ];
 
     public function subscriptions()

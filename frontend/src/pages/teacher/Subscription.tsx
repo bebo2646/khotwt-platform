@@ -1,902 +1,813 @@
-import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import API from '../../services/api'
-import { useAuthStore } from '../../store/authStore'
-import { 
-  Award, HardDrive, Users, Calendar, Clock, DollarSign, 
-  PlusCircle, CheckCircle, AlertCircle, RefreshCw, ChevronDown, 
-  HelpCircle, ChevronUp, AlertTriangle, Shield, Check, BookOpen
+import React, { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  HardDrive,
+  LayoutDashboard,
+  Loader2,
+  Receipt,
+  RefreshCw,
+  Sparkles,
+  Users,
+  Video,
+  BookOpen,
+  AlertCircle,
 } from 'lucide-react'
-import { SubscriptionPlanCard } from '../../components/ui/SubscriptionPlanCard'
+import API from '../../services/api'
+import SEO from '../../components/SEO'
+import { useModalStore } from '../../store/modalStore'
+import { useSubmitGuard } from '../../hooks/useSubmitGuard'
+import { postApprovalPath } from '../../utils/teacherRouting'
+import { formatGradeName } from '../../utils/formatters'
 
-interface Plan {
+interface SubscriptionPlanInfo {
   id: number
   name: string
-  video_storage_gb: number
-  student_codes: number
-  price_egp: number
-  is_popular?: boolean
-  is_trial?: boolean
-  active?: boolean
-  isActive?: boolean
-  billing_options?: any
-  durationType?: string
-  discountPercentage?: number | string
-  finalPrice?: number | string
-  price?: number | string
-  featured?: boolean
-  most_popular?: boolean
-  recommended?: boolean
-  billing_type?: 'monthly' | 'revenue_sharing'
-  commission_percentage?: number | string
-  max_students?: number | null
-  codes_limit_type?: 'unlimited' | 'max'
+  slug: string
+  student_cap: number
+  price_monthly: number
+  price_monthly_formatted: string
+  price_annual: number
+  price_annual_formatted: string
+  annual_discount_percent: number
+  annual_savings_formatted: string
+  extra_student_price: number
+  extra_student_price_formatted: string
+  video_gb: number
+  storage_gb: number
 }
 
-interface Subscription {
-  id: number
-  plan: Plan
-  start_date: string
-  end_date: string
-  status: string
-  used_storage_bytes: number
-  used_codes: number
-  extra_storage_gb: number
-  extra_codes: number
-  total_storage_gb: number
-  total_codes: number
-  remaining_storage_gb: number
-  remaining_codes: number
-  storage_percentage: number
-  remaining_days: number
-  students_count: number
-  courses_count: number
-  billing_period: string
-  billing_cycle: string
-  final_price: number | string
-  discount_percentage?: number | string
-  discount_amount?: number | string
-  included_storage_gb: number
-  included_codes: number
+interface CourseBreakdownItem {
+  course_id: number
+  title: string
+  grade?: string | null
+  active_students: number
+  share_percent: number
 }
 
-interface Addon {
-  id: number
-  type: string
+interface BillingHistoryItem {
+  id: string
+  date: string | null
   amount: number
-  price_egp: number
-  created_at: string
+  amount_formatted: string
+  period: string
+  cycle: string
+  kind: string
+  status: string
+  notes?: string | null
+}
+
+interface TeacherSubscriptionPayload {
+  plan: SubscriptionPlanInfo
+  cycle: 'monthly' | 'annual'
+  status: string
+  period_start: string
+  period_end: string
+  remaining_days: number
+  is_expired: boolean
+  requires_attention: boolean
+  active_students: number
+  overage_students: number
+  base_amount: number
+  base_amount_formatted: string
+  overage_amount: number
+  overage_amount_formatted: string
+  total_amount: number
+  total_amount_formatted: string
+  paid_amount: number
+  paid_amount_formatted: string
+  due_amount: number
+  due_amount_formatted: string
+  next_due_date: string
+  pending_invoice?: {
+    id: number
+    status: string
+    cycle: string
+    due_amount: number
+    due_amount_formatted: string
+    created_at?: string | null
+  } | null
+  usage: {
+    video_gb_used: number
+    video_gb_limit: number
+    video_percent: number
+    video_raw_percent: number
+    video_status: 'ok' | 'warning' | 'over'
+    storage_gb_used: number
+    storage_gb_limit: number
+    storage_percent: number
+    storage_raw_percent: number
+    storage_status: 'ok' | 'warning' | 'over'
+  }
+  breakdown: CourseBreakdownItem[]
+  billing_history: BillingHistoryItem[]
+  warnings: string[]
 }
 
 export default function Subscription() {
-  const navigate = useNavigate()
-  const { user } = useAuthStore()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialCycle = searchParams.get('cycle') === 'annual' ? 'annual' : 'monthly'
 
+  const { showToast } = useModalStore()
+  const { submitting: paying, run: runPay } = useSubmitGuard({ keyPrefix: 'teacher_sub_pay' })
+
+  const [cycle, setCycle] = useState<'monthly' | 'annual'>(initialCycle)
+  const [data, setData] = useState<TeacherSubscriptionPayload | null>(null)
   const [loading, setLoading] = useState(true)
-  const [subscription, setSubscription] = useState<Subscription | null>(null)
-  const [addons, setAddons] = useState<Addon[]>([])
-  const [plans, setPlans] = useState<Plan[]>([])
-  const [alerts, setAlerts] = useState<string[]>([])
-  const [syncing, setSyncing] = useState(false)
-  const [settings, setSettings] = useState<any>(null)
-  const [earnings, setEarnings] = useState<any>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  // Expandable request panel state
-  const [showRequestSection, setShowRequestSection] = useState(false)
-  const [requestType, setRequestType] = useState<'plan_upgrade' | 'extra_storage' | 'extra_codes'>('plan_upgrade')
-  const [reqPlanId, setReqPlanId] = useState<string>('')
-  const [reqAmount, setReqAmount] = useState<number>(0)
-  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'semi_annual' | 'annual'>('monthly')
-  const [sendingRequest, setSendingRequest] = useState(false)
-  const [hasPendingRequest, setHasPendingRequest] = useState(false)
-
-  // Dynamic packages
-  const [activationCodePackages, setActivationCodePackages] = useState<any[]>([])
-  const [storagePackages, setStoragePackages] = useState<any[]>([])
-  const [selectedCodePackageId, setSelectedCodePackageId] = useState<string>('')
-  const [selectedStoragePackageId, setSelectedStoragePackageId] = useState<string>('')
-
-  // Toast State
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' } | null>(null)
-
-  const getStudentLimitDisplay = () => {
-    if (!subscription) return ''
-    if (subscription.plan?.billing_type === 'revenue_sharing') {
-      const maxStudents = subscription.plan?.max_students;
-      if (maxStudents === null || maxStudents === undefined || subscription.plan?.codes_limit_type === 'unlimited') {
-        return 'غير محدد'
+  const fetchSubscription = useCallback(
+    async (selectedCycle: 'monthly' | 'annual', silent = false) => {
+      if (silent) {
+        setRefreshing(true)
+      } else {
+        setLoading(true)
       }
-      return (Number(maxStudents) + (subscription.extra_codes || 0)).toString()
-    }
-    // Monthly Plan
-    if (subscription.total_codes === null || subscription.total_codes === undefined || subscription.plan?.codes_limit_type === 'unlimited') {
-      return 'غير محدود'
-    }
-    return subscription.total_codes.toString()
-  }
-
-  const showToast = (message: string, type: 'success' | 'error' | 'warning') => {
-    setToast({ message, type })
-    setTimeout(() => setToast(null), 4000)
-  }
-
-  const loadData = async (silent = false) => {
-    try {
-      if (!silent) setLoading(true)
-      const res = await API.get('/teacher/subscription')
-      setSubscription(res.data.subscription)
-      setAddons(res.data.addons)
-      setEarnings(res.data.earnings || null)
-      
-      const rawPlans = res.data.plans || []
-      const activePlans = rawPlans.filter((p: any) => p.active !== false && (p as any).active !== 0 && (p as any).active !== '0' && (p as any).isActive !== false && ((p as any).isActive as any) !== 0 && ((p as any).isActive as any) !== '0')
-      setPlans(activePlans)
-      
-      setSettings(res.data.settings)
-      setAlerts(res.data.alerts || [])
-
-      const currentPlanId = res.data.subscription?.plan?.id
-      const filterPlans = activePlans.filter((p: any) => p.id !== currentPlanId && !p.is_trial)
-      if (filterPlans.length > 0 && !reqPlanId) {
-        setReqPlanId(filterPlans[0].id.toString())
+      setError(null)
+      try {
+        const res = await API.get('/teacher/subscription', {
+          params: { cycle: selectedCycle },
+        })
+        setData(res.data)
+      } catch (err: any) {
+        console.error('Failed to load teacher subscription:', err)
+        setError(err.response?.data?.message || 'تعذر تحميل بيانات الاشتراك حالياً. يرجى المحاولة مرة أخرى.')
+      } finally {
+        setLoading(false)
+        setRefreshing(false)
       }
-      setHasPendingRequest(!!res.data.has_pending_request)
-
-      if (res.data.activation_code_packages) {
-        setActivationCodePackages(res.data.activation_code_packages)
-        if (res.data.activation_code_packages.length > 0 && !selectedCodePackageId) {
-          setSelectedCodePackageId(res.data.activation_code_packages[0].id.toString())
-        }
-      }
-      if (res.data.storage_packages) {
-        setStoragePackages(res.data.storage_packages)
-        if (res.data.storage_packages.length > 0 && !selectedStoragePackageId) {
-          setSelectedStoragePackageId(res.data.storage_packages[0].id.toString())
-        }
-      }
-    } catch (err: any) {
-      console.error(err)
-      showToast(err.response?.data?.message || 'فشل تحميل بيانات الاشتراك.', 'error')
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }
-
-  const plansToShow = React.useMemo(() => {
-    if (!plans || plans.length === 0) return []
-    
-    // Filter plans that are Featured, Most Popular, or Recommended
-    let highlighted = plans.filter(p => !!p.featured || !!p.most_popular || !!p.recommended)
-    
-    // If no plan is marked, fall back to showing the first active plans (e.g., first 3 plans)
-    if (highlighted.length === 0) {
-      highlighted = plans.slice(0, 3)
-    }
-    
-    return highlighted
-  }, [plans])
+    },
+    []
+  )
 
   useEffect(() => {
-    loadData()
-  }, [])
+    fetchSubscription(cycle)
+  }, [cycle, fetchSubscription])
 
-  useEffect(() => {
-    if (plans.length > 0) {
-      console.log("Teacher Packages:", plans);
-      plans.forEach(p => {
-        console.log(`Package: ID=${p.id}, Name=${p.name}, Price=${(p as any).price}, FinalPrice=${(p as any).finalPrice}, Duration=${(p as any).duration_in_days || (p as any).duration_days}, BillingOptions=${JSON.stringify((p as any).billing_options)}`);
-      });
-    }
-  }, [plans]);
-
-  const triggerSync = async () => {
-    try {
-      setSyncing(true)
-      await API.get('/teacher/subscription') // Trigger sync endpoint
-      await loadData(true)
-      showToast('تم تحديث إحصائيات التخزين مباشرة من خوادم Bunny Stream.', 'success')
-    } catch (err) {
-      console.error(err)
-      showToast('فشل تحديث البيانات.', 'error')
-    } finally {
-      setSyncing(false)
-    }
+  const handleCycleChange = (nextCycle: 'monthly' | 'annual') => {
+    if (nextCycle === cycle) return
+    setCycle(nextCycle)
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('cycle', nextCycle)
+    setSearchParams(nextParams, { replace: true })
   }
 
-  const submitSubscriptionRequest = async (payload: any) => {
-    return await API.post('/teacher/subscription/upgrade-request', payload)
-  }
-
-  const handleRequestSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    try {
-      setSendingRequest(true)
-      const payload: any = {
-        type: requestType,
+  const handlePaySubmit = async () => {
+    await runPay(async (idempotencyKey) => {
+      try {
+        const res = await API.post(
+          '/teacher/subscription/pay',
+          { cycle, kind: 'subscription' },
+          { headers: { 'Idempotency-Key': idempotencyKey } }
+        )
+        showToast(
+          res.data?.message || 'تم إنشاء فاتورة السداد (قيد المراجعة بانتظار تأكيد الإدارة).',
+          'success'
+        )
+        await fetchSubscription(cycle, true)
+      } catch (err: any) {
+        const msg = err.response?.data?.message || 'حدث خطأ أثناء إنشاء طلب السداد.'
+        showToast(msg, 'error')
       }
-      
-      if (requestType === 'plan_upgrade') {
-        payload.requested_plan_id = Number(reqPlanId)
-        payload.billing_period = billingPeriod
-      } else if (requestType === 'extra_storage') {
-        payload.storage_package_id = Number(selectedStoragePackageId)
-      } else if (requestType === 'extra_codes') {
-        payload.activation_code_package_id = Number(selectedCodePackageId)
-      }
+    })
+  }
 
-      console.log('TOP FORM PAYLOAD', payload)
-      const response = await submitSubscriptionRequest(payload)
-      console.log('UPGRADE RESPONSE', response)
-      console.log('UPGRADE RESPONSE DATA', response.data)
-
-      showToast(response.data.message || 'تم تقديم طلب الترقية بنجاح إلى إدارة المنصة للمراجعة.', 'success')
-      setRequestType('plan_upgrade')
-      setShowRequestSection(false)
-      loadData(true)
-    } catch (err: any) {
-      console.error(err)
-      const errorMsg = err.response?.data?.errors 
-        ? Object.values(err.response.data.errors).flat().join(', ')
-        : (err.response?.data?.message || 'حدث خطأ أثناء إرسال طلب الترقية.')
-      showToast(errorMsg, 'error')
-    } finally {
-      setSendingRequest(false)
+  const renderStatusBadge = (status: string) => {
+    const normalized = (status || '').toLowerCase()
+    if (normalized === 'paid' || normalized === 'active') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{normalized === 'paid' ? 'مدفوع' : 'نشط'}</span>
+        </span>
+      )
     }
-  }
-
-  const handleRequestUpgrade = async (planId: number, duration: string) => {
-    try {
-      setSendingRequest(true)
-      const payload = {
-        type: 'plan_upgrade',
-        requested_plan_id: planId,
-        billing_period: duration === 'yearly' ? 'annual' : duration
-      }
-      console.log('BOTTOM CARD PAYLOAD', payload)
-      const response = await submitSubscriptionRequest(payload)
-      console.log('UPGRADE RESPONSE', response)
-      console.log('UPGRADE RESPONSE DATA', response.data)
-
-      showToast(response.data.message || 'تم تقديم طلب الترقية بنجاح إلى إدارة المنصة للمراجعة.', 'success')
-      loadData(true)
-    } catch (err: any) {
-      console.error(err)
-      const errorMsg = err.response?.data?.errors 
-        ? Object.values(err.response.data.errors).flat().join(', ')
-        : (err.response?.data?.message || 'حدث خطأ أثناء إرسال طلب الترقية.')
-      showToast(errorMsg, 'error')
-    } finally {
-      setSendingRequest(false)
+    if (normalized === 'pending' || normalized === 'expiring soon' || normalized === 'grace period') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-500/15 text-amber-400 border border-amber-500/30">
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          <span>{normalized === 'pending' ? 'قيد المراجعة' : 'ينتهي قريباً'}</span>
+        </span>
+      )
     }
-  }
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'Active':
-        return <span className="px-3 py-1 text-xs font-bold bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-full border border-emerald-200 dark:border-emerald-500/30">نشط</span>
-      case 'Expiring Soon':
-        return <span className="px-3 py-1 text-xs font-bold bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 rounded-full border border-amber-200 dark:border-amber-500/30">ينتهي قريباً</span>
-      case 'Expired':
-        return <span className="px-3 py-1 text-xs font-bold bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-full border border-rose-200 dark:border-rose-500/30">منتهي الباقة</span>
-      default:
-        return <span className="px-3 py-1 text-xs font-bold bg-[var(--border-color)] text-[var(--text-secondary)] rounded-full border border-[var(--border-color)]">{status}</span>
-    }
-  }
-
-  const roundSize = (bytes: number) => {
-    const gb = bytes / (1024 * 1024 * 1024);
-    return gb.toFixed(2);
-  }
-
-  if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh] text-brand-primary">
-        <div className="w-12 h-12 border-4 border-current border-t-transparent rounded-full animate-spin"></div>
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-rose-500/15 text-rose-400 border border-rose-500/30">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span>{normalized === 'expired' ? 'منتهي' : status}</span>
+      </span>
+    )
+  }
+
+  const getBarColor = (status: 'ok' | 'warning' | 'over') => {
+    if (status === 'over') return 'bg-rose-500'
+    if (status === 'warning') return 'bg-amber-400'
+    return 'bg-gradient-to-l from-[var(--primary-color)] to-[var(--accent-color)]'
+  }
+
+  if (loading && !data) {
+    return (
+      <div className="w-full max-w-6xl mx-auto px-4 py-12 space-y-6" dir="rtl">
+        <div className="h-12 w-64 rounded-2xl bg-[var(--card-bg)] animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 h-64 rounded-3xl bg-[var(--card-bg)] animate-pulse" />
+          <div className="h-64 rounded-3xl bg-[var(--card-bg)] animate-pulse" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="h-44 rounded-3xl bg-[var(--card-bg)] animate-pulse" />
+          <div className="h-44 rounded-3xl bg-[var(--card-bg)] animate-pulse" />
+        </div>
       </div>
     )
   }
 
-  if (!subscription) {
+  if (error && !data) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-12 text-center text-[var(--text-secondary)]">
-        بيانات الاشتراك غير متوفرة حالياً.
+      <div className="w-full max-w-2xl mx-auto px-4 py-16 text-center" dir="rtl">
+        <div className="bg-[var(--card-bg)] border border-rose-500/30 rounded-3xl p-8 space-y-4">
+          <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
+          <h1 className="text-xl font-black text-[var(--text-color)]">تعذر تحميل بيانات الاشتراك</h1>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">{error}</p>
+          <button
+            type="button"
+            onClick={() => fetchSubscription(cycle)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary-color)] hover:bg-[var(--primary-hover)] text-white text-xs font-black cursor-pointer transition"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
       </div>
     )
   }
+
+  if (!data) {
+    return (
+      <div className="w-full max-w-2xl mx-auto px-4 py-16 text-center" dir="rtl">
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-8 space-y-4">
+          <h1 className="text-xl font-black text-[var(--text-color)]">لا يوجد اشتراك نشط حالياً</h1>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            يرجى اختيار إحدى الباقات المتاحة للبدء في استخدام المنصة.
+          </p>
+          <Link
+            to={postApprovalPath()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary-color)] text-white text-xs font-black"
+          >
+            <span>تصفح الباقات المتاحة</span>
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const studentPercent =
+    data.plan.student_cap > 0
+      ? Math.min(100, Math.round((data.active_students / data.plan.student_cap) * 100))
+      : 0
+  const studentUsageStatus: 'ok' | 'warning' | 'over' =
+    data.overage_students > 0 ? 'over' : studentPercent >= 80 ? 'warning' : 'ok'
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 text-right font-sans" dir="rtl">
-      {/* Toast Alert */}
-      {toast && (
-        <div className={`fixed top-5 left-5 z-50 px-6 py-3.5 rounded-xl border shadow-xl flex items-center gap-3 transition-all duration-300 ${
-          toast.type === 'success' ? 'bg-emerald-950/90 text-emerald-400 border-emerald-500/30' : 
-          toast.type === 'error' ? 'bg-rose-950/90 text-rose-400 border-rose-500/30' : 
-          'bg-amber-950/90 text-amber-400 border-amber-500/30'
-        }`}>
-          {toast.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
-          <span className="text-xs font-bold">{toast.message}</span>
+    <div className="w-full max-w-full overflow-x-hidden py-6 sm:py-10 text-right font-sans" dir="rtl">
+      <SEO title="إدارة الاشتراك والفواتير | منصة خطوتك" />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 min-w-0">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center flex-wrap gap-2.5">
+              <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)] break-words">
+                اشتراكي والفواتير
+              </h1>
+              {renderStatusBadge(data.status)}
+            </div>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              ملخص باقتك الحالية، الطلاب النشطين، الاستهلاك، والمستحقات المالية من مصدر واحد موثّق.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => fetchSubscription(cycle, true)}
+              disabled={refreshing}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-color)] text-xs font-bold text-[var(--text-color)] hover:border-[var(--primary-color)]/50 transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>تحديث</span>
+            </button>
+
+            <Link
+              to={postApprovalPath()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-color)] text-xs font-bold text-[var(--text-color)] hover:border-[var(--primary-color)]/50 transition"
+            >
+              <Sparkles className="w-4 h-4 text-[var(--accent-color)]" />
+              <span>تغيير الباقة</span>
+            </Link>
+
+            <Link
+              to="/teacher/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white text-xs font-black shadow-[0_8px_20px_var(--glow-color)] hover:brightness-110 transition"
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              <span>الدخول إلى لوحة التحكم</span>
+            </Link>
+          </div>
         </div>
-      )}
 
-      {/* Header */}
-      <div className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-[var(--text-color)]">إدارة اشتراكي الحالي</h1>
-          <p className="text-[var(--text-secondary)] text-xs mt-1">تتبع مساحتك السحابية للفيديوهات وحالة أكواد الطلاب الخاصة بك.</p>
-        </div>
-        <button
-          onClick={triggerSync}
-          disabled={syncing}
-          className="flex items-center gap-2 px-4 py-2.5 bg-[var(--card-bg)] hover:bg-[var(--bg-color)] border border-[var(--border-color)] text-[var(--text-color)] font-bold text-xs rounded-xl shadow-md active:scale-95 transition cursor-pointer"
-        >
-          <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-          تحديث مساحة التخزين
-        </button>
-      </div>
+        {/* Warnings Banner */}
+        {data.warnings && data.warnings.length > 0 && (
+          <div className="space-y-2.5">
+            {data.warnings.map((warn, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs sm:text-sm font-bold"
+              >
+                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed break-words">{warn}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
-      {/* Subscription Alerts */}
-      {alerts.length > 0 && (
-        <div className="mb-6 space-y-3">
-          {alerts.map((alert, idx) => (
-            <div key={idx} className="bg-rose-500/10 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400 p-4 rounded-xl flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-              <p className="text-xs font-bold">{alert}</p>
+        {/* Row 1: Plan Card + Invoice Breakdown */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Plan Card */}
+          <div className="lg:col-span-7 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-xl flex flex-col justify-between gap-6 min-w-0">
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+                <div className="space-y-1 min-w-0">
+                  <span className="text-[11px] font-bold text-[var(--text-muted)]">الباقة الحالية</span>
+                  <h2 className="text-2xl font-black text-[var(--text-color)] break-words">
+                    باقة {data.plan.name}
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    السعر الشهري الأساسي:{' '}
+                    <span className="font-black text-[var(--text-color)] tabular-money">
+                      {data.plan.price_monthly_formatted}
+                    </span>
+                  </p>
+                </div>
+
+                {/* Cycle Toggle (Monthly / Annual + saving %) */}
+                <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] self-start sm:self-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCycleChange('monthly')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                      cycle === 'monthly'
+                        ? 'bg-[var(--primary-color)] text-white shadow'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-color)]'
+                    }`}
+                  >
+                    شهري
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCycleChange('annual')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer ${
+                      cycle === 'annual'
+                        ? 'bg-[var(--primary-color)] text-white shadow'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-color)]'
+                    }`}
+                  >
+                    <span>سنوي</span>
+                    {data.plan.annual_discount_percent > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                          cycle === 'annual'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-emerald-500/15 text-emerald-400'
+                        }`}
+                      >
+                        وفر <span dir="ltr" className="inline-block">{data.plan.annual_discount_percent}%</span>
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Period Dates Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1">
+                  <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[var(--primary-color)]" />
+                    <span>بداية الفترة</span>
+                  </span>
+                  <div className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                    {data.period_start}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1">
+                  <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[var(--accent-color)]" />
+                    <span>نهاية الفترة</span>
+                  </span>
+                  <div className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                    {data.period_end}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1">
+                  <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>موعد السداد القادم</span>
+                  </span>
+                  <div className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                    {data.next_due_date}
+                  </div>
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
-      )}
 
-      {/* Commission Earnings Report (Feature 3) */}
-      {earnings && (
-        <div className="mb-8 space-y-6">
-          <h2 className="text-lg font-black text-[var(--text-color)] flex items-center gap-2 border-r-4 border-brand-primary pr-3 leading-none">
-            <span>تقرير أرباح نسبة المشاركة والمدفوعات</span>
-          </h2>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Today's earnings */}
-            <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-3xl space-y-3.5 shadow-sm hover:border-brand-primary/30 transition-all duration-300">
-              <span className="text-xs text-slate-400 font-semibold block">أرباح اليوم</span>
-              <div className="text-xl font-black text-brand-primary">{parseFloat(earnings.today_earnings || 0).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">مبيعات اليوم حتى الآن</p>
-            </div>
+            {/* Amount Due & Pay CTA */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-[var(--primary-color)]/10 to-[var(--card-inner-bg)] border border-[var(--primary-color)]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-xs font-bold text-[var(--text-secondary)]">المبلغ المستحق حالياً</span>
+                <div className="text-2xl sm:text-3xl font-black text-[var(--accent-color)] tabular-money">
+                  {data.due_amount_formatted}
+                </div>
+                {data.pending_invoice && (
+                  <p className="text-[11px] font-bold text-amber-400">
+                    لديك فاتورة قيد المراجعة (#{data.pending_invoice.id}) بقيمة{' '}
+                    <span className="tabular-money">{data.pending_invoice.due_amount_formatted}</span> بانتظار تأكيد الإدارة.
+                  </p>
+                )}
+              </div>
 
-            {/* Monthly earnings */}
-            <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-3xl space-y-3.5 shadow-sm hover:border-brand-primary/30 transition-all duration-300">
-              <span className="text-xs text-slate-400 font-semibold block">أرباح الشهر الحالي</span>
-              <div className="text-xl font-black text-brand-primary">{parseFloat(earnings.monthly_earnings || 0).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">الشهر الحالي بالكامل</p>
-            </div>
-
-            {/* Lifetime earnings */}
-            <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-3xl space-y-3.5 shadow-sm hover:border-brand-primary/30 transition-all duration-300">
-              <span className="text-xs text-slate-400 font-semibold block">إجمالي الأرباح التراكمية</span>
-              <div className="text-xl font-black text-brand-primary">{parseFloat(earnings.lifetime_earnings || 0).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">تراكمي مبيعات الكورسات والحصص</p>
-            </div>
-
-            {/* Pending Payout balance */}
-            <div className="bg-emerald-500/5 border border-emerald-500/20 p-5 rounded-3xl space-y-3.5 shadow-sm hover:border-emerald-500/30 transition-all duration-300">
-              <span className="text-xs text-emerald-400/80 font-semibold block">الرصيد المعلق المستحق للصرف</span>
-              <div className="text-xl font-black text-emerald-400">{parseFloat(earnings.pending_payout || 0).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-emerald-500/60 font-light">الرصيد الجاهز لطلب الدفع</p>
+              <button
+                type="button"
+                disabled={paying || (data.due_amount <= 0 && !data.is_expired)}
+                onClick={handlePaySubmit}
+                className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white text-xs sm:text-sm font-black shadow-[0_10px_25px_var(--glow-color)] hover:brightness-110 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+              >
+                {paying ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>جاري تسجيل الفاتورة...</span>
+                  </>
+                ) : data.pending_invoice ? (
+                  <>
+                    <Clock className="w-4 h-4" />
+                    <span>فاتورة قيد المراجعة</span>
+                  </>
+                ) : data.due_amount > 0 || data.is_expired ? (
+                  <>
+                    <CreditCard className="w-4 h-4" />
+                    <span>طلب سداد الفاتورة</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>الاشتراك مسدّد بالكامل</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
-          {/* Payout Logs Table */}
-          {earnings.payouts && earnings.payouts.length > 0 && (
-            <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden p-6 space-y-4">
-              <h3 className="text-sm font-black text-slate-200">سجل دفعاتي المالية المستلمة</h3>
-              <div className="overflow-x-auto">
+          {/* Invoice Breakdown Card (100% server-calculated) */}
+          <div className="lg:col-span-5 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-xl flex flex-col justify-between gap-4 min-w-0">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)] pb-3">
+                <h3 className="text-base font-black text-[var(--text-color)] flex items-center gap-2">
+                  <Receipt className="w-5 h-5 text-[var(--primary-color)]" />
+                  <span>تفاصيل الفاتورة الحالية</span>
+                </h3>
+                <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                  {data.cycle === 'annual' ? 'فوترة سنوية' : 'فوترة شهرية'}
+                </span>
+              </div>
+
+              <div className="space-y-3 text-xs sm:text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">قيمة الباقة الأساسية</span>
+                  <span className="font-black text-[var(--text-color)] tabular-money">
+                    {data.base_amount_formatted}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">
+                    رسوم الطلاب الإضافيين (<span dir="ltr" className="inline-block">{data.overage_students}</span> ×{' '}
+                    <span className="tabular-money">{data.plan.extra_student_price_formatted}</span>)
+                  </span>
+                  <span
+                    className={`font-black tabular-money ${
+                      data.overage_amount > 0 ? 'text-amber-400' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {data.overage_amount_formatted}
+                  </span>
+                </div>
+
+                {data.cycle === 'annual' && data.plan.annual_discount_percent > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-emerald-400 text-xs">
+                    <span>التوفير السنوي ({data.plan.annual_discount_percent}%)</span>
+                    <span className="font-black tabular-money">{data.plan.annual_savings_formatted}</span>
+                  </div>
+                )}
+
+                <div className="border-t border-[var(--border-color)] pt-3 flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--text-color)]">الإجمالي المطلوب للفترة</span>
+                  <span className="text-base font-black text-[var(--text-color)] tabular-money">
+                    {data.total_amount_formatted}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">المدفوع فعلياً</span>
+                  <span className="font-black text-emerald-400 tabular-money">{data.paid_amount_formatted}</span>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] flex items-center justify-between gap-2">
+                  <span className="font-black text-[var(--text-color)]">المتبقي للسداد</span>
+                  <span
+                    className={`text-lg font-black tabular-money ${
+                      data.due_amount > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {data.due_amount_formatted}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              تُحسب جميع المبالغ على الخادم بدقة القروش. عند الضغط على «طلب سداد الفاتورة» تُسجّل فاتورة بحالة «قيد المراجعة» حتى تؤكدها الإدارة.
+            </p>
+          </div>
+        </div>
+
+        {/* Row 2: Active Students vs Cap + Video & Storage Usage Bars */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Active Students vs Cap */}
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 shadow-lg space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[var(--primary-color)]/15 text-[var(--primary-color)] flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-[var(--text-color)]">الطلاب النشطون</h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    الطالب الإضافي: <span className="tabular-money">{data.plan.extra_student_price_formatted}</span>/شهر
+                  </p>
+                </div>
+              </div>
+              <span className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                {data.active_students} / {data.plan.student_cap}
+              </span>
+            </div>
+
+            <div className="w-full h-2.5 rounded-full bg-[var(--card-inner-bg)] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${getBarColor(studentUsageStatus)}`}
+                style={{ width: `${studentPercent}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-secondary)]">طلاب إضافيون فوق الحد:</span>
+              <span className={`font-black ${data.overage_students > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                <span dir="ltr" className="inline-block">{data.overage_students}</span> ({data.overage_amount_formatted})
+              </span>
+            </div>
+          </div>
+
+          {/* Video Consumption GB */}
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 shadow-lg space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                  <Video className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-[var(--text-color)]">استهلاك الفيديو</h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">الاستهلاك الشهري بالجيجابايت</p>
+                </div>
+              </div>
+              <span className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                {data.usage.video_gb_used} / {data.usage.video_gb_limit} GB
+              </span>
+            </div>
+
+            <div className="w-full h-2.5 rounded-full bg-[var(--card-inner-bg)] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${getBarColor(data.usage.video_status)}`}
+                style={{ width: `${data.usage.video_percent}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-secondary)]">نسبة الاستخدام:</span>
+              <span
+                className={`font-black ${
+                  data.usage.video_status === 'over'
+                    ? 'text-rose-400'
+                    : data.usage.video_status === 'warning'
+                    ? 'text-amber-400'
+                    : 'text-[var(--accent-color)]'
+                }`}
+                dir="ltr"
+              >
+                {data.usage.video_raw_percent}%
+              </span>
+            </div>
+          </div>
+
+          {/* Storage Usage GB */}
+          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 shadow-lg space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-[var(--text-color)]">مساحة التخزين</h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">حجم ملفات الفيديوهات المرفوعة</p>
+                </div>
+              </div>
+              <span className="text-sm font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                {data.usage.storage_gb_used} / {data.usage.storage_gb_limit} GB
+              </span>
+            </div>
+
+            <div className="w-full h-2.5 rounded-full bg-[var(--card-inner-bg)] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${getBarColor(data.usage.storage_status)}`}
+                style={{ width: `${data.usage.storage_percent}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-secondary)]">نسبة الاستخدام:</span>
+              <span
+                className={`font-black ${
+                  data.usage.storage_status === 'over'
+                    ? 'text-rose-400'
+                    : data.usage.storage_status === 'warning'
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+                }`}
+                dir="ltr"
+              >
+                {data.usage.storage_raw_percent}%
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 3: Per-Course Active Students Breakdown */}
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-xl space-y-4 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base sm:text-lg font-black text-[var(--text-color)] flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-[var(--accent-color)]" />
+              <span>توزيع الطلاب النشطين على الكورسات</span>
+            </h3>
+            <span className="text-xs font-bold text-[var(--text-muted)]">
+              <span dir="ltr" className="inline-block">{data.breakdown.length}</span> كورس
+            </span>
+          </div>
+
+          {data.breakdown.length === 0 ? (
+            <div className="p-6 text-center rounded-2xl bg-[var(--card-inner-bg)] text-xs text-[var(--text-muted)]">
+              لا توجد كورسات مسجلة بعد لعرض توزيع الطلاب.
+            </div>
+          ) : (
+            <>
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-[var(--border-color)]">
                 <table className="w-full text-right text-xs">
-                  <thead className="bg-slate-900/40 text-slate-400 border-b border-[var(--border-color)] font-bold">
+                  <thead>
                     <tr>
-                      <th className="p-3">تاريخ الصرف</th>
-                      <th className="p-3">المبلغ المستلم</th>
-                      <th className="p-3">وسيلة الدفع</th>
-                      <th className="p-3">ملاحظات التحويل</th>
+                      <th>الكورس</th>
+                      <th>الصف الدراسي</th>
+                      <th className="text-center">الطلاب النشطون</th>
+                      <th className="text-center">النسبة</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border-color)]">
-                    {earnings.payouts.map((log: any) => (
-                      <tr key={log.id} className="hover:bg-slate-900/10">
-                        <td className="p-3 text-slate-400">
-                          {new Date(log.payout_date).toLocaleDateString('ar-EG', {
-                            year: 'numeric', month: 'long', day: 'numeric',
-                            hour: '2-digit', minute: '2-digit'
-                          })}
+                  <tbody>
+                    {data.breakdown.map((row) => (
+                      <tr key={row.course_id}>
+                        <td className="font-bold text-[var(--text-color)]">{row.title}</td>
+                        <td className="text-[var(--text-secondary)]">{formatGradeName(row.grade) || '—'}</td>
+                        <td className="text-center font-black" dir="ltr">
+                          {row.active_students}
                         </td>
-                        <td className="p-3 font-extrabold text-emerald-400">
-                          {parseFloat(log.amount).toFixed(2)} ج.م
-                        </td>
-                        <td className="p-3 text-slate-400 font-bold">
-                          {log.payment_method === 'bank_transfer' ? '🏦 تحويل بنكي' : 
-                           log.payment_method === 'vodafone_cash' ? '📱 محفظة إلكترونية' : '💵 كاش / نقدي'}
-                        </td>
-                        <td className="p-3 text-slate-400 font-light max-w-[250px] truncate" title={log.notes || ''}>
-                          {log.notes || '—'}
+                        <td className="text-center font-black text-[var(--accent-color)]" dir="ltr">
+                          {row.share_percent}%
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-3">
+                {data.breakdown.map((row) => (
+                  <div
+                    key={`m-course-${row.course_id}`}
+                    className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-2"
+                  >
+                    <div className="font-black text-sm text-[var(--text-color)] break-words">{row.title}</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">{formatGradeName(row.grade) || '—'}</div>
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border-color)] text-xs">
+                      <span className="text-[var(--text-secondary)]">
+                        الطلاب النشطون:{' '}
+                        <strong className="text-[var(--text-color)]" dir="ltr">
+                          {row.active_students}
+                        </strong>
+                      </span>
+                      <span className="font-black text-[var(--accent-color)]" dir="ltr">
+                        {row.share_percent}%
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
-      )}
 
-      {/* Quick Statistics Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl">
-          <span className="text-[10px] text-[var(--text-secondary)] block mb-1">باقة الاشتراك</span>
-          <span className="text-sm font-extrabold text-[var(--text-color)] flex items-center gap-1.5">
-            <Award className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            {subscription.plan?.name || 'Starter'}
-          </span>
-        </div>
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl">
-          <span className="text-[10px] text-[var(--text-secondary)] block mb-1">دورة الفاتورة</span>
-          <span className="text-sm font-extrabold text-[var(--text-color)] flex items-center gap-1.5">
-            <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            {subscription.billing_period === 'annual' ? 'سنوي' : subscription.billing_period === 'semi_annual' ? 'نصف سنوي' : subscription.billing_period === 'quarterly' ? '3 أشهر' : 'شهري'}
-          </span>
-        </div>
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl">
-          <span className="text-[10px] text-[var(--text-secondary)] block mb-1">الأيام المتبقية</span>
-          <span className="text-sm font-extrabold text-[var(--text-color)] flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            {subscription.remaining_days} يوم
-          </span>
-        </div>
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl">
-          <span className="text-[10px] text-[var(--text-secondary)] block mb-1">تاريخ انتهاء الباقة</span>
-          <span className="text-xs font-extrabold text-[var(--text-color)] flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-            {subscription.end_date}
-          </span>
-        </div>
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl col-span-2 md:col-span-1">
-          <span className="text-[10px] text-[var(--text-secondary)] block mb-1">الطلاب النشطون</span>
-          <span className="text-xs font-extrabold text-[var(--text-color)] flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            {subscription.used_codes} / {getStudentLimitDisplay()}
-          </span>
-        </div>
-      </div>
-
-      {/* Main Info Columns */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-        
-        {/* Plan Specs & Quotas */}
-        <div className="lg:col-span-2 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-lg font-bold text-[var(--text-color)] flex items-center gap-2">
-              <Shield className="w-5 h-5 text-indigo-400" />
-              مواصفات الاشتراك الحالي
-            </h2>
-            {getStatusBadge(subscription.status)}
+        {/* Row 4: Billing History */}
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-xl space-y-4 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base sm:text-lg font-black text-[var(--text-color)] flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-[var(--primary-color)]" />
+              <span>سجل الفواتير والمدفوعات</span>
+            </h3>
+            <span className="text-xs font-bold text-[var(--text-muted)]">
+              <span dir="ltr" className="inline-block">{data.billing_history.length}</span> عملية
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-            <div className="bg-[var(--bg-color)]/25 p-4 rounded-xl border border-[var(--border-color)] flex flex-col justify-between">
-              <div>
-                <span className="text-[10px] text-[var(--text-secondary)] block mb-1">سعر وقيمة الاشتراك الحالي</span>
-                <span className="text-xs font-black text-[var(--text-color)]">
-                  {subscription.plan?.billing_type === 'revenue_sharing' 
-                    ? `نظام النسبة (عمولة ${subscription.plan?.commission_percentage}%)` 
-                    : `${Number(subscription.final_price).toFixed(2)} ج.م / ${
-                        subscription.billing_period === 'annual' ? 'سنوي' : 
-                        subscription.billing_period === 'semi_annual' ? '6 أشهر' : 
-                        subscription.billing_period === 'quarterly' ? '3 أشهر' : 'شهرياً'
-                      }`
-                  }
-                </span>
-              </div>
-              <button
-                onClick={() => navigate('/teacher/plans')}
-                className="mt-3 w-full py-1.5 bg-indigo-650/10 hover:bg-indigo-650/20 text-indigo-450 font-bold text-[10px] rounded-lg active:scale-95 transition cursor-pointer text-center border border-indigo-550/10"
-              >
-                ترقية أو تجديد الباقة
-              </button>
+          {data.billing_history.length === 0 ? (
+            <div className="p-6 text-center rounded-2xl bg-[var(--card-inner-bg)] text-xs text-[var(--text-muted)]">
+              لا توجد فواتير أو مدفوعات مسجلة حتى الآن.
             </div>
-            <div className="bg-[var(--bg-color)]/25 p-4 rounded-xl border border-[var(--border-color)]">
-              <span className="text-[10px] text-[var(--text-secondary)] block mb-1">تاريخ بداية الباقة</span>
-              <span className="text-xs font-bold text-[var(--text-color)]">{subscription.start_date}</span>
-            </div>
-            <div className="bg-[var(--bg-color)]/25 p-4 rounded-xl border border-[var(--border-color)]">
-              <span className="text-[10px] text-[var(--text-secondary)] block mb-1">الأيام المتبقية للتجديد</span>
-              <span className="text-xs font-bold text-[var(--text-color)] flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-amber-500" />
-                {subscription.remaining_days} يوم
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            {/* Codes usage details (PRIMARY) */}
-            <div className="bg-[var(--bg-color)]/10 p-6 rounded-2xl border border-[var(--border-color)] space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-[var(--border-color)]/60">
-                <span className="text-sm font-bold text-[var(--text-color)] flex items-center gap-2">
-                  <Users className="w-5 h-5 text-indigo-400" />
-                  السعة الاستيعابية للطلاب (الأكواد)
-                </span>
-                {subscription.plan?.codes_limit_type === 'unlimited' ? (
-                  <span className="px-2.5 py-1 text-xs font-black bg-indigo-500/10 text-indigo-400 rounded-full border border-indigo-500/20">
-                    سعة غير محدودة
-                  </span>
-                ) : (
-                  <span className="text-sm font-extrabold text-[var(--text-color)]">
-                    {subscription.used_codes} / {subscription.total_codes} طالب نشط
-                  </span>
-                )}
+          ) : (
+            <>
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-[var(--border-color)]">
+                <table className="w-full text-right text-xs">
+                  <thead>
+                    <tr>
+                      <th>التاريخ</th>
+                      <th>المبلغ</th>
+                      <th>الفترة / البيان</th>
+                      <th className="text-center">الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.billing_history.map((item) => (
+                      <tr key={item.id}>
+                        <td className="font-bold tabular-money" dir="ltr">
+                          {item.date || '—'}
+                        </td>
+                        <td className="font-black text-[var(--accent-color)]">
+                          <span className="tabular-money">{item.amount_formatted}</span>
+                        </td>
+                        <td className="text-[var(--text-secondary)]">{item.period}</td>
+                        <td className="text-center">{renderStatusBadge(item.status)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
-              {subscription.plan?.codes_limit_type !== 'unlimited' && (
-                <div className="space-y-3">
-                  {/* Progress Bar */}
-                  <div className="relative w-full bg-[var(--bg-color)]/30 h-3.5 rounded-full overflow-hidden border border-[var(--border-color)]/40 shadow-inner">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 shadow-md ${
-                        (subscription.used_codes / (subscription.total_codes || 1)) >= 0.9 ? 'bg-gradient-to-r from-rose-500 to-red-600 animate-pulse' : 
-                        (subscription.used_codes / (subscription.total_codes || 1)) >= 0.7 ? 'bg-gradient-to-r from-amber-500 to-orange-500' : 'bg-gradient-to-r from-indigo-500 to-brand-primary'
-                      }`}
-                      style={{ width: `${Math.min(100, (subscription.used_codes / (subscription.total_codes || 1)) * 100)}%` }}
-                    ></div>
-                  </div>
-
-                  <div className="flex justify-between items-center text-xs text-[var(--text-secondary)] font-medium">
-                    <span>نسبة الاستهلاك: {Math.round((subscription.used_codes / (subscription.total_codes || 1)) * 100)}%</span>
-                    <span className="font-bold text-brand-primary">السعة المتبقية: {subscription.remaining_codes} طالب</span>
-                  </div>
-
-                  {subscription.remaining_codes !== null && subscription.remaining_codes < 10 && (
-                    <div className="mt-2 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-450 rounded-xl text-[10px] font-extrabold flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>تنبيه: رصيد أكواد التفعيل الخاص بك شارف على النفاد. Your activation code balance is running low.</span>
-                    </div>
-                  )}
-
-                  {/* Breakdown & Extra Capacity */}
-                  <div className="pt-2 flex flex-col gap-2 border-t border-[var(--border-color)]/45 mt-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-[var(--text-secondary)]">الباقة الأساسية:</span>
-                      <span className="font-semibold text-[var(--text-color)]">{subscription.included_codes} طالب</span>
-                    </div>
-                    {subscription.extra_codes > 0 && (
-                      <>
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-[var(--text-secondary)]">سعة إضافية (إضافات/تعديل الإدارة):</span>
-                          <span className="font-bold text-emerald-400">+{subscription.extra_codes} طالب</span>
-                        </div>
-                        <div className="flex justify-between items-center text-xs pt-1.5 border-t border-dashed border-[var(--border-color)]/30">
-                          <span className="font-bold text-[var(--text-color)]">السعة الإجمالية:</span>
-                          <span className="font-bold text-brand-primary">{subscription.total_codes} طالب</span>
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Action Button */}
-                  <div className="pt-4 mt-2 border-t border-[var(--border-color)]/30">
-                    <button
-                      onClick={() => {
-                        setRequestType('extra_codes')
-                        setShowRequestSection(true)
-                        setTimeout(() => {
-                          document.getElementById('upgrade-request-form')?.scrollIntoView({ behavior: 'smooth' })
-                        }, 100)
-                      }}
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl active:scale-95 transition cursor-pointer text-center"
-                    >
-                      شراء أكواد تفعيل إضافية
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Storage usage details (SECONDARY) */}
-            <div className="bg-[var(--bg-color)]/10 p-6 rounded-2xl border border-[var(--border-color)] space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-[var(--border-color)]/60">
-                <span className="text-sm font-bold text-[var(--text-color)] flex items-center gap-2">
-                  <HardDrive className="w-5 h-5 text-emerald-400" />
-                  مساحة تخزين الفيديو (Bunny Stream)
-                </span>
-                <span className="text-sm font-extrabold text-[var(--text-color)]">
-                  {roundSize(subscription.used_storage_bytes)} / {subscription.total_storage_gb} GB
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {/* Progress Bar */}
-                <div className="relative w-full bg-[var(--bg-color)]/30 h-3.5 rounded-full overflow-hidden border border-[var(--border-color)]/40 shadow-inner">
-                  <div 
-                    className={`h-full rounded-full transition-all duration-500 shadow-md ${
-                      subscription.storage_percentage >= 90 ? 'bg-gradient-to-r from-rose-500 to-red-600 animate-pulse' : 
-                      subscription.storage_percentage >= 70 ? 'bg-gradient-to-r from-amber-500 to-orange-500' : 'bg-gradient-to-r from-emerald-500 to-teal-500'
-                    }`}
-                    style={{ width: `${subscription.storage_percentage}%` }}
-                  ></div>
-                </div>
-
-                <div className="flex justify-between items-center text-xs text-[var(--text-secondary)] font-medium">
-                  <span>نسبة الاستهلاك: {subscription.storage_percentage}%</span>
-                  <span className="font-bold text-emerald-400">المساحة المتبقية: {subscription.remaining_storage_gb} GB</span>
-                </div>
-
-                {/* Breakdown & Extra Storage */}
-                <div className="pt-2 flex flex-col gap-2 border-t border-[var(--border-color)]/45 mt-2">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-[var(--text-secondary)]">المساحة الأساسية:</span>
-                    <span className="font-semibold text-[var(--text-color)]">{subscription.included_storage_gb} GB</span>
-                  </div>
-                  {subscription.extra_storage_gb > 0 && (
-                    <>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-[var(--text-secondary)]">مساحة إضافية مشتراة:</span>
-                        <span className="font-bold text-emerald-400">+{subscription.extra_storage_gb} GB</span>
-                      </div>
-                      <div className="flex justify-between items-center text-xs pt-1.5 border-t border-dashed border-[var(--border-color)]/30">
-                        <span className="font-bold text-[var(--text-color)]">المساحة الإجمالية:</span>
-                        <span className="font-bold text-emerald-400">{subscription.total_storage_gb} GB</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Action Button */}
-                <div className="pt-4 mt-2 border-t border-[var(--border-color)]/30">
-                  <button
-                    onClick={() => {
-                      setRequestType('extra_storage')
-                      setShowRequestSection(true)
-                      setTimeout(() => {
-                        document.getElementById('upgrade-request-form')?.scrollIntoView({ behavior: 'smooth' })
-                      }, 100)
-                    }}
-                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl active:scale-95 transition cursor-pointer text-center"
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-3">
+                {data.billing_history.map((item) => (
+                  <div
+                    key={`m-bill-${item.id}`}
+                    className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-2.5"
                   >
-                    شراء مساحة تخزين إضافية
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Active Resources Summary */}
-            <div className="pt-4 border-t border-[var(--border-color)] grid grid-cols-2 gap-4">
-              <div className="bg-[var(--bg-color)]/10 p-3.5 rounded-xl border border-[var(--border-color)]/40 flex items-center gap-3">
-                <Users className="w-4 h-4 text-sky-400 shrink-0" />
-                <div className="text-right">
-                  <span className="text-[9px] text-[var(--text-secondary)] block">إجمالي الطلاب المشتركين</span>
-                  <span className="text-xs font-black text-[var(--text-color)]">{subscription.students_count || 0} طالب</span>
-                </div>
-              </div>
-              <div className="bg-[var(--bg-color)]/10 p-3.5 rounded-xl border border-[var(--border-color)]/40 flex items-center gap-3">
-                <BookOpen className="w-4 h-4 text-purple-400 shrink-0" />
-                <div className="text-right">
-                  <span className="text-[9px] text-[var(--text-secondary)] block">إجمالي الكورسات المنشورة</span>
-                  <span className="text-xs font-black text-[var(--text-color)]">{subscription.courses_count || 0} كورس</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Purchased Add-ons Card */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-6 flex flex-col justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-[var(--text-color)] flex items-center gap-2 mb-4">
-              <PlusCircle className="w-5 h-5 text-emerald-400" />
-              سجل الإضافات المشتراة الحالية
-            </h2>
-            <p className="text-[var(--text-secondary)] text-xs mb-4">
-              تلقائيًا يتم إدراج هذه الإضافات ضمن المساحة الإجمالية والأكواد المتاحة في الأعلى.
-            </p>
-
-            <div className="space-y-3 max-h-[220px] overflow-y-auto pr-1">
-              {addons.length === 0 ? (
-                <div className="bg-[var(--bg-color)]/30 p-6 rounded-xl border border-dashed border-[var(--border-color)] text-center">
-                  <p className="text-[var(--text-secondary)]/80 text-xs">لم تشحن أي موارد إضافية بعد.</p>
-                </div>
-              ) : (
-                addons.map(addon => (
-                  <div key={addon.id} className="bg-[var(--bg-color)]/60 border border-[var(--border-color)] p-3 rounded-xl flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-[var(--text-color)] block">
-                        {addon.type === 'storage' ? `+${addon.amount} جيجابايت مساحة` : `+${addon.amount} كود طلاب إضافي`}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-black text-[var(--accent-color)] tabular-money">
+                        {item.amount_formatted}
                       </span>
-                      <span className="text-[9px] text-[var(--text-secondary)]">
-                        {new Date(addon.created_at).toLocaleDateString('ar-EG', {
-                          year: 'numeric',
-                          month: 'long',
-                          day: 'numeric'
-                        })}
-                      </span>
+                      {renderStatusBadge(item.status)}
                     </div>
-                    <span className="text-xs font-bold text-emerald-400">
-                      {addon.price_egp} ج.م
-                    </span>
+                    <div className="text-xs text-[var(--text-secondary)] break-words">{item.period}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] tabular-money" dir="ltr">
+                      {item.date || '—'}
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Upgrade Request expand trigger button */}
-          <button
-            onClick={() => setShowRequestSection(!showRequestSection)}
-            className="w-full mt-4 py-3 bg-gradient-to-r from-brand-primary to-indigo-600 text-white font-extrabold text-xs rounded-xl shadow-lg hover:shadow-indigo-500/10 active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer"
-          >
-            {showRequestSection ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            {showRequestSection ? 'إغلاق نافذة الطلب' : 'طلب ترقية أو شحن موارد إضافية'}
-          </button>
-        </div>
-      </div>
-
-      {/* Expandable Upgrade Request Section */}
-      {showRequestSection && (
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-6 mb-8 animate-in slide-in-from-top duration-300">
-          <h2 className="text-lg font-bold text-[var(--text-color)] flex items-center gap-2 mb-2">
-            <PlusCircle className="w-5 h-5 text-indigo-400" />
-            تقديم طلب ترقية أو إضافة جديدة
-          </h2>
-          <p className="text-[var(--text-secondary)] text-xs mb-6">
-            قدم طلبًا لتعديل اشتراكك أو إضافة مساحة فيديو أو أكواد طلاب، وسيصل تنبيه للإدارة لمراجعة الطلب والموافقة عليه.
-          </p>
-
-          <form onSubmit={handleRequestSubmit} className="space-y-4 max-w-xl">
-            <div>
-              <label className="text-xs text-[var(--text-secondary)] block mb-1.5 font-bold">نوع الطلب</label>
-              <select
-                value={requestType}
-                onChange={(e) => {
-                  setRequestType(e.target.value as any)
-                  setReqAmount(0)
-                }}
-                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] text-[var(--text-color)] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-indigo-500"
-              >
-                <option value="plan_upgrade">ترقية الباقة الأساسية (Higher Plan)</option>
-                <option value="extra_storage">شراء مساحة تخزين إضافية (Additional Storage)</option>
-                <option value="extra_codes">شراء أكواد طلاب إضافية (Additional Codes)</option>
-              </select>
-            </div>
-
-            {requestType === 'plan_upgrade' && (
-              <div className="space-y-4">
-                <div>
-                  <label className="text-xs text-[var(--text-secondary)] block mb-1.5 font-bold">اختر الباقة المطلوبة</label>
-                  <select
-                    value={reqPlanId}
-                    onChange={(e) => {
-                      const id = e.target.value
-                      setReqPlanId(id)
-                      const selectedPlan = plans.find(plan => plan.id.toString() === id)
-                      if (selectedPlan && (selectedPlan as any).durationType) {
-                        const pDuration = (selectedPlan as any).durationType
-                        setBillingPeriod(pDuration === 'yearly' ? 'annual' : pDuration as any)
-                      }
-                    }}
-                    className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] text-[var(--text-color)] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-indigo-500"
-                  >
-                    {plans.filter(p => p.active && p.id !== subscription.plan?.id && !p.is_trial).map(p => {
-                      const finalPrice = (p as any).finalPrice !== undefined ? (p as any).finalPrice : p.price_egp
-                      const durationLabel = (p as any).durationType === 'quarterly' ? '3 أشهر' : (p as any).durationType === 'semi_annual' ? '6 أشهر' : (p as any).durationType === 'yearly' || (p as any).durationType === 'annual' ? 'سنة' : 'شهر'
-                      return (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({finalPrice} ج.م / {durationLabel} / {p.student_codes} طالب / {p.video_storage_gb}GB)
-                        </option>
-                      )
-                    })}
-                  </select>
-                </div>
+                ))}
               </div>
-            )}
-
-            {requestType === 'extra_storage' && (
-              <div>
-                <label className="text-xs text-[var(--text-secondary)] block mb-1.5 font-bold">اختر باقة التخزين الإضافية</label>
-                <select
-                  value={selectedStoragePackageId}
-                  onChange={(e) => setSelectedStoragePackageId(e.target.value)}
-                  className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] text-[var(--text-color)] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer font-bold"
-                >
-                  {storagePackages.length === 0 && <option value="">لا يوجد باقات تخزين متاحة حالياً</option>}
-                  {storagePackages.map(pkg => (
-                    <option key={pkg.id} value={pkg.id}>
-                      {pkg.name} ({pkg.storage_gb} GB) - {Number(pkg.price).toFixed(2)} ج.م / شهرياً
-                    </option>
-                  ))}
-                </select>
-                {selectedStoragePackageId && (
-                  <span className="text-[10px] text-indigo-400 mt-1.5 block font-bold">
-                    سيتم إرسال طلب تفعيل الباقة للإدارة للموافقة عليها.
-                  </span>
-                )}
-              </div>
-            )}
-
-            {requestType === 'extra_codes' && (
-              <div>
-                <label className="text-xs text-[var(--text-secondary)] block mb-1.5 font-bold">اختر باقة الطلاب الإضافية</label>
-                <select
-                  value={selectedCodePackageId}
-                  onChange={(e) => setSelectedCodePackageId(e.target.value)}
-                  className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] text-[var(--text-color)] rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer font-bold"
-                >
-                  {activationCodePackages.length === 0 && <option value="">لا يوجد باقات أكواد متاحة حالياً</option>}
-                  {activationCodePackages.map(pkg => (
-                    <option key={pkg.id} value={pkg.id}>
-                      {pkg.name} ({pkg.number_of_codes} كود) - بسعر {Number(pkg.total_price).toFixed(2)} ج.م
-                    </option>
-                  ))}
-                </select>
-                {selectedCodePackageId && (
-                  <span className="text-[10px] text-indigo-400 mt-1.5 block font-bold">
-                    سيتم إرسال طلب تفعيل الباقة للإدارة للموافقة عليها.
-                  </span>
-                )}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={sendingRequest || hasPendingRequest || (requestType === 'extra_storage' && !selectedStoragePackageId) || (requestType === 'extra_codes' && !selectedCodePackageId)}
-              className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg active:scale-95 transition cursor-pointer disabled:opacity-50"
-            >
-              {sendingRequest ? 'جاري تقديم الطلب...' : hasPendingRequest ? 'لديك طلب ترقية معلق' : 'إرسال طلب الترقية'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Available Plans Premium Cards Showcase */}
-      <div className="border-t border-[var(--border-color)] pt-8 mt-12 space-y-8 text-right" dir="rtl">
-        <div>
-          <h2 className="text-xl font-black text-[var(--text-color)] flex items-center gap-2 mb-1">
-            <Award className="w-5.5 h-5.5 text-indigo-400" />
-            باقات الاشتراك المقترحة لك
-          </h2>
-          <p className="text-[var(--text-secondary)] text-xs font-light">
-            استعرض باقة اشتراكك الحالية وأبرز خطط الترقية المتاحة لتوفير مساحة سحابية وسعة طلاب أعلى.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 items-stretch">
-          {plansToShow.map(p => {
-            const isCurrent = subscription?.plan?.id === p.id
-            return (
-              <SubscriptionPlanCard
-                key={p.id}
-                plan={p}
-                isCurrent={isCurrent}
-                billingPeriod={billingPeriod as any}
-                settings={settings || { discount_semi_annually: '10', discount_annually: '20' }}
-                onUpgradeRequest={handleRequestUpgrade}
-                submitting={sendingRequest}
-                hasPendingRequest={hasPendingRequest}
-              />
-            )
-          })}
-        </div>
-
-        <div className="flex justify-center pt-4">
-          <button 
-            onClick={() => navigate('/teacher/plans')}
-            className="px-8 py-3 bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.05)] text-[var(--text-color)] font-bold text-xs rounded-2xl border border-[var(--border-color)] hover:border-indigo-500/50 shadow-md transition active:scale-95 cursor-pointer flex items-center gap-2"
-          >
-            <span>عرض جميع الخطط والباقات</span>
-            <span>←</span>
-          </button>
+            </>
+          )}
         </div>
       </div>
     </div>
   )
-}
-
-function roundSize(bytes: number) {
-  if (bytes <= 0) return '0'
-  const gb = bytes / (1024 * 1024 * 1024)
-  return gb.toFixed(2)
 }

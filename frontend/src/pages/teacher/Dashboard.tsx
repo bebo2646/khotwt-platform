@@ -1,8 +1,9 @@
 import React from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import API from '../../services/api'
-import { BookOpen, Users, Wallet, TrendingUp, Award, ClipboardList, Package, Edit3, Trash2, Check, AlertCircle, BarChart3 } from 'lucide-react'
+import { BookOpen, Users, Wallet, TrendingUp, Award, ClipboardList, Package, Edit3, Trash2, Check, AlertCircle, BarChart3, CreditCard } from 'lucide-react'
+import { formatCurrencyEGP } from '../../utils/formatters'
 import { useModalStore } from '../../store/modalStore'
 import { useAuthStore } from '../../store/authStore'
 import { 
@@ -31,7 +32,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
     return (
       <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl text-right text-xs space-y-1.5" dir="rtl">
         <p className="font-black text-[var(--text-color)]">الشهر: {label}</p>
-        <p className="font-bold text-brand-success">الإيراد: {data.revenue.toFixed(2)} ج.م</p>
+        <p className="font-bold text-brand-success">الإيراد: <span className="tabular-money">{formatCurrencyEGP(data.revenue)}</span></p>
         <p className="font-bold text-indigo-400">الاشتراكات: {data.subscriptions} طالب</p>
       </div>
     )
@@ -103,7 +104,35 @@ interface DashboardStats {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate()
   const { user, updateUser } = useAuthStore()
+  const [subscriptionSummary, setSubscriptionSummary] = React.useState<{ planName?: string; dueFormatted?: string } | null>(null)
+
+  // Redirect to /teacher/subscription ONLY when due_amount > 0 or period expired
+  React.useEffect(() => {
+    let active = true
+    API.get('/teacher/subscription')
+      .then((res) => {
+        if (!active) return
+        const subData = res.data
+        const dueAmount = Number(subData?.due_amount ?? 0)
+        const isExpired = Boolean(subData?.is_expired)
+        if (dueAmount > 0 || isExpired) {
+          navigate('/teacher/subscription', { replace: true })
+          return
+        }
+        setSubscriptionSummary({
+          planName: subData?.plan?.name,
+          dueFormatted: subData?.due_amount_formatted,
+        })
+      })
+      .catch(() => {
+        // Non-blocking if subscription endpoint fails temporarily
+      })
+    return () => {
+      active = false
+    }
+  }, [navigate])
   const [showProfileModal, setShowProfileModal] = React.useState(false)
   const [profileName, setProfileName] = React.useState(user?.name || '')
   const [profilePhone, setProfilePhone] = React.useState(user?.phone || '')
@@ -439,19 +468,30 @@ export default function Dashboard() {
           <h1 className="text-3xl font-black">لوحة التحكم للمعلم</h1>
           <p className="text-sm text-slate-400 font-light mt-1">مرحباً بك مجدداً. تابع مبيعاتك وحضور طلابك في حصصك ومحاضراتك</p>
         </div>
-        <button
-          onClick={() => {
-            setProfileName(user?.name || '')
-            setProfilePhone(user?.phone || '')
-            setProfileExperience(user?.experience || '')
-            setProfileBio(user?.bio || '')
-            setProfileTeachingMode(user?.teaching_mode || 'online')
-            setShowProfileModal(true)
-          }}
-          className="px-5 py-2.5 bg-slate-900/60 hover:bg-slate-900 border border-slate-800 hover:border-brand-primary text-slate-200 hover:text-white rounded-xl text-xs font-black transition-all duration-200 cursor-pointer shadow-sm"
-        >
-          ⚙️ إعدادات الملف الشخصي
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/teacher/subscription"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[var(--primary-color)]/15 hover:bg-[var(--primary-color)] text-[var(--primary-color)] hover:text-white border border-[var(--primary-color)]/30 rounded-xl text-xs font-black transition-all duration-200 shadow-sm"
+          >
+            <CreditCard className="w-4 h-4" />
+            <span>
+              {subscriptionSummary?.planName ? `اشتراكي (${subscriptionSummary.planName})` : 'إدارة الاشتراك والفواتير'}
+            </span>
+          </Link>
+          <button
+            onClick={() => {
+              setProfileName(user?.name || '')
+              setProfilePhone(user?.phone || '')
+              setProfileExperience(user?.experience || '')
+              setProfileBio(user?.bio || '')
+              setProfileTeachingMode(user?.teaching_mode || 'online')
+              setShowProfileModal(true)
+            }}
+            className="px-5 py-2.5 bg-slate-900/60 hover:bg-slate-900 border border-slate-800 hover:border-brand-primary text-slate-200 hover:text-white rounded-xl text-xs font-black transition-all duration-200 cursor-pointer shadow-sm"
+          >
+            ⚙️ إعدادات الملف الشخصي
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}

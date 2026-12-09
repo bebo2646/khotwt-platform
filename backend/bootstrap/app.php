@@ -46,9 +46,28 @@ return Application::configure(basePath: dirname(__DIR__))
                         'errors' => $e->errors(),
                     ], 422);
                 } elseif ($e instanceof \Illuminate\Auth\AuthenticationException) {
+                    // Admin routes must appear non-existent (404) to unauthenticated guests, identical to Route::fallback
+                    if ($request->is('api/admin') || $request->is('api/admin/*')) {
+                        return response()->json([
+                            'message' => 'نقطة النهاية المطلوبة غير موجودة على المنصة.',
+                            'code' => 'ENDPOINT_NOT_FOUND',
+                            'status' => 404,
+                            'request_id' => \App\Services\SecurityMonitoringService::getRequestId($request),
+                        ], 404);
+                    }
                     $status = 401;
                 } elseif ($e instanceof \Illuminate\Auth\AccessDeniedException || $e instanceof \Symfony\Component\Finder\Exception\AccessDeniedException) {
                     $status = 403;
+                }
+
+                // Always return identical 404 JSON body (matching Route::fallback) so missing routes & hidden admin routes are indistinguishable
+                if ($status === 404) {
+                    return response()->json([
+                        'message' => 'نقطة النهاية المطلوبة غير موجودة على المنصة.',
+                        'code' => 'ENDPOINT_NOT_FOUND',
+                        'status' => 404,
+                        'request_id' => \App\Services\SecurityMonitoringService::getRequestId($request),
+                    ], 404);
                 }
 
                 $isDebug = config('app.debug', false);

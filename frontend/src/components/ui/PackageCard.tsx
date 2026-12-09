@@ -2,6 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
 import { ensureHttps } from '../../utils/urls'
+import { formatCurrencyEGP } from '../../utils/formatters'
 
 interface PackageCardProps {
   id: number
@@ -48,7 +49,7 @@ export default function PackageCard({
   coverImage,
 }: PackageCardProps) {
   const displaySubject = SUBJECTS_TRANSLATION[courseSubject] || courseSubject
-  const formattedPrice = price === '0.00' || price === 0 || price === '0' ? 'مجاني' : `${price} ج.م`
+  const formattedPrice = formatCurrencyEGP(price, { freeLabel: 'مجاني' })
 
   return (
     <div className="relative group bg-brand-card border border-border-color rounded-3xl overflow-hidden shadow-md hover:shadow-lg dark:hover:shadow-[0_0_30px_rgba(34,197,94,0.15)] hover:border-brand-primary/40 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between h-full text-right">
@@ -112,7 +113,7 @@ export default function PackageCard({
       
       {/* Pricing and Action Footer */}
       <div className="p-6 pt-0 border-t border-border-color/50 bg-brand-surface/20 flex items-center justify-between gap-4">
-        <span className="text-base font-black text-brand-primary">
+        <span className="text-base font-black text-brand-primary tabular-money">
           {formattedPrice}
         </span>
         <Link 

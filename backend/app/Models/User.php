@@ -27,6 +27,10 @@ use Laravel\Sanctum\HasApiTokens;
     'category',
     'grades', 
     'status',
+    'approval_status',
+    'approved_at',
+    'approved_by',
+    'rejected_at',
     'is_super',
     'is_super_admin',
     'permissions',
@@ -86,6 +90,8 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'rejected_at' => 'datetime',
             'password' => 'hashed',
             'must_change_password' => 'boolean',
             'grades' => 'array',

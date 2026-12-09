@@ -201,6 +201,8 @@ const FALLBACK_SUBJECTS: AcademicSubject[] = [
   { id: 8, name: 'اللغة الإنجليزية', slug: 'english', sector: 'school', order: 8, is_active: true },
 ]
 
+let inFlightTaxonomyPromise: Promise<void> | null = null
+
 export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
   departments: FALLBACK_DEPARTMENTS,
   stages: FALLBACK_STAGES,
@@ -214,25 +216,37 @@ export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
   fetchTaxonomy: async (force = false) => {
     const state = get()
     if (state.isLoaded && !force) return
+    if (inFlightTaxonomyPromise && !force) {
+      return inFlightTaxonomyPromise
+    }
 
     set({ isLoading: true })
-    try {
-      const res = await API.get('/taxonomy')
-      const data = res.data
-      set({
-        departments: Array.isArray(data.departments) && data.departments.length > 0 ? data.departments : FALLBACK_DEPARTMENTS,
-        stages: Array.isArray(data.stages) && data.stages.length > 0 ? data.stages : FALLBACK_STAGES,
-        grades: Array.isArray(data.grades) && data.grades.length > 0 ? data.grades : FALLBACK_GRADES,
-        subjects: Array.isArray(data.subjects) && data.subjects.length > 0 ? data.subjects : FALLBACK_SUBJECTS,
-        coursesPageHeading: data.page_content?.courses_heading || 'كورسات منصة خطوتك',
-        coursesPageDescription: data.page_content?.courses_description || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
-        isLoading: false,
-        isLoaded: true
+    const promise = API.get('/taxonomy')
+      .then((res) => {
+        const data = res.data
+        set({
+          departments: Array.isArray(data.departments) && data.departments.length > 0 ? data.departments : FALLBACK_DEPARTMENTS,
+          stages: Array.isArray(data.stages) && data.stages.length > 0 ? data.stages : FALLBACK_STAGES,
+          grades: Array.isArray(data.grades) && data.grades.length > 0 ? data.grades : FALLBACK_GRADES,
+          subjects: Array.isArray(data.subjects) && data.subjects.length > 0 ? data.subjects : FALLBACK_SUBJECTS,
+          coursesPageHeading: data.page_content?.courses_heading || 'كورسات منصة خطوتك',
+          coursesPageDescription: data.page_content?.courses_description || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
+          isLoading: false,
+          isLoaded: true
+        })
       })
-    } catch (err) {
-      console.error('Failed to fetch taxonomy from backend:', err)
-      set({ isLoading: false, isLoaded: true })
-    }
+      .catch((err) => {
+        console.error('Failed to fetch taxonomy from backend:', err)
+        set({ isLoading: false, isLoaded: true })
+      })
+      .finally(() => {
+        if (inFlightTaxonomyPromise === promise) {
+          inFlightTaxonomyPromise = null
+        }
+      })
+
+    inFlightTaxonomyPromise = promise
+    return promise
   },
 
   getDepartment: (slug?: string) => {

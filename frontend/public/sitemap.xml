@@ -66,22 +66,17 @@
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D8%A7%D8%AD%D9%85%D8%AF</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://khotwtak.com/teacher/1102</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
     <loc>https://khotwtak.com/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D8%B9%D9%8A</loc>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
     <loc>https://khotwtak.com/teacher/%D8%AA%D9%8A%D8%B3%D8%AA</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://khotwtak.com/teacher/%D8%AF%D9%83%D8%AA%D9%88%D8%B1-%D8%A7%D8%A8%D8%B1%D8%A7%D9%8A%D9%87%D9%85-%D9%81%D8%B1%D8%AC</loc>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
@@ -96,12 +91,12 @@
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/diag-teacher</loc>
+    <loc>https://khotwtak.com/course/course-rgyPt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/course/%D8%A7%D9%84%D8%A8%D8%A7%D8%A8-%D8%A7%D9%84%D8%A7%D9%88%D9%84</loc>
+    <loc>https://khotwtak.com/course/0000</loc>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>

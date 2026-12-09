@@ -88,13 +88,19 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
   const [searchParams, setSearchParams] = useSearchParams()
   
   const [courses, setCourses] = React.useState<CourseItem[]>([])
-  const [packages, setPackages] = React.useState<any[]>([])
+  const [teachersList, setTeachersList] = React.useState<Array<{ id: number; name: string; subject?: string }>>([])
   const [enrolledCourseIds, setEnrolledCourseIds] = React.useState<Set<number>>(new Set())
   const [loading, setLoading] = React.useState(true)
-  const [showAdvancedFilters, setShowAdvancedFilters] = React.useState(false)
 
   React.useEffect(() => {
-    fetchTaxonomy(true)
+    fetchTaxonomy()
+    API.get('/teachers')
+      .then((res) => {
+        if (Array.isArray(res.data)) {
+          setTeachersList(res.data)
+        }
+      })
+      .catch((err) => console.error('Failed to fetch teachers for filter:', err))
   }, [fetchTaxonomy])
 
   const dynamicCategories = React.useMemo(() => {
@@ -122,16 +128,21 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
   }, [subjectId, subjectDefault, searchParams])
 
   const resolvedCategory = searchParams.get('category') || 'all'
+  const resolvedTeacherId = searchParams.get('teacher_id') || ''
   const searchQuery = searchParams.get('search') || ''
 
   React.useEffect(() => {
     setLoading(true)
     const catParam = resolvedCategory === 'all' ? '' : resolvedCategory
-    const params = `grade=${resolvedGrade}&subject=${resolvedSubject}&category=${catParam}&search=${searchQuery}`
+    const query = new URLSearchParams()
+    if (resolvedGrade) query.set('grade', resolvedGrade)
+    if (resolvedSubject) query.set('subject', resolvedSubject)
+    if (catParam) query.set('category', catParam)
+    if (resolvedTeacherId) query.set('teacher_id', resolvedTeacherId)
+    if (searchQuery) query.set('search', searchQuery)
     
     const fetchPromises: Promise<any>[] = [
-      API.get(`/courses?${params}`),
-      API.get(`/packages?${params}`)
+      API.get(`/courses?${query.toString()}`)
     ]
     
     if (user && user.role === 'student') {
@@ -139,16 +150,15 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
     }
     
     Promise.all(fetchPromises)
-      .then(([coursesRes, packagesRes, enrolledRes]) => {
+      .then(([coursesRes, enrolledRes]) => {
         setCourses(Array.isArray(coursesRes.data) ? coursesRes.data : [])
-        setPackages(Array.isArray(packagesRes.data) ? packagesRes.data : [])
         if (enrolledRes && Array.isArray(enrolledRes.data)) {
           setEnrolledCourseIds(new Set(enrolledRes.data.map((e: any) => e.course?.id).filter(Boolean)))
         }
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false))
-  }, [resolvedGrade, resolvedSubject, resolvedCategory, searchQuery, user])
+  }, [resolvedGrade, resolvedSubject, resolvedCategory, resolvedTeacherId, searchQuery, user])
 
   const handleCategorySelect = (catKey: string) => {
     const nextParams = new URLSearchParams(searchParams)
@@ -293,39 +303,38 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
           )}
         </div>
 
-        {/* Secondary Filter & Search Toggle Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-3 px-4 shadow-sm">
-          <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80 flex items-center">
-            <input
-              type="text"
-              name="search-input"
-              defaultValue={searchQuery}
-              placeholder="ابحث عن كورس..."
-              className="w-full bg-[var(--card-inner-bg)] border border-[var(--border-color)] focus:border-[var(--primary-color)] rounded-full px-4 py-2 text-xs text-[var(--text-color)] placeholder-[var(--placeholder-color)] focus:outline-none transition-all pl-10"
-            />
-            <button type="submit" className="absolute left-3 text-[var(--text-muted)] hover:text-[var(--accent-color)] transition-colors" aria-label="بحث">
-              <Search className="w-4 h-4" />
-            </button>
-          </form>
+        {/* Search & Filters Bar (Stage/Grade, Teacher, Subject) */}
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80 flex items-center">
+              <input
+                type="text"
+                name="search-input"
+                defaultValue={searchQuery}
+                placeholder="ابحث عن كورس..."
+                className="w-full bg-[var(--card-inner-bg)] border border-[var(--border-color)] focus:border-[var(--primary-color)] rounded-full px-4 py-2 text-xs text-[var(--text-color)] placeholder-[var(--placeholder-color)] focus:outline-none transition-all pl-10"
+              />
+              <button type="submit" className="absolute left-3 text-[var(--text-muted)] hover:text-[var(--accent-color)] transition-colors cursor-pointer" aria-label="بحث">
+                <Search className="w-4 h-4" />
+              </button>
+            </form>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            <button
-              type="button"
-              onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/20 border border-[var(--border-color)] text-xs font-bold text-[var(--text-secondary)] transition-all cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-color)]" />
-              <span>فلاتر متقدمة</span>
-            </button>
+            {(resolvedGrade || resolvedSubject || resolvedTeacherId || searchQuery || resolvedCategory !== 'all') && (
+              <button
+                type="button"
+                onClick={() => setSearchParams(new URLSearchParams())}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-bold text-rose-400 transition-all cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>مسح الفلاتر</span>
+              </button>
+            )}
           </div>
-        </div>
 
-        {/* Advanced Filters Expandable Drawer */}
-        {showAdvancedFilters && (
-          <div className="p-4 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3 animate-fade-in shadow-sm">
-            {/* Grade Filter */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            {/* Stage / Grade Filter */}
             <div className="space-y-1 text-right">
-              <label className="text-[11px] font-bold text-[var(--text-muted)]">الصف الدراسي</label>
+              <label className="text-[11px] font-bold text-[var(--text-muted)]">المرحلة / الصف الدراسي</label>
               <div className="relative">
                 <select
                   value={resolvedGrade}
@@ -337,9 +346,34 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
                   }}
                   className="w-full bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-xs text-[var(--text-color)] appearance-none focus:outline-none focus:border-[var(--primary-color)] cursor-pointer"
                 >
-                  <option value="">جميع الصفوف الدراسية</option>
+                  <option value="">جميع المراحل والصفوف</option>
                   {grades.filter(g => g.is_active).map((g) => (
                     <option key={g.id || g.slug} value={g.slug}>{g.name}</option>
+                  ))}
+                </select>
+                <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Teacher Filter */}
+            <div className="space-y-1 text-right">
+              <label className="text-[11px] font-bold text-[var(--text-muted)]">المعلم</label>
+              <div className="relative">
+                <select
+                  value={resolvedTeacherId}
+                  onChange={(e) => {
+                    const nextParams = new URLSearchParams(searchParams)
+                    if (e.target.value) nextParams.set('teacher_id', e.target.value)
+                    else nextParams.delete('teacher_id')
+                    setSearchParams(nextParams)
+                  }}
+                  className="w-full bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-xs text-[var(--text-color)] appearance-none focus:outline-none focus:border-[var(--primary-color)] cursor-pointer"
+                >
+                  <option value="">جميع المعلمين</option>
+                  {teachersList.map((t) => (
+                    <option key={t.id} value={String(t.id)}>
+                      {t.name}{t.subject ? ` — ${t.subject}` : ''}
+                    </option>
                   ))}
                 </select>
                 <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
@@ -375,7 +409,7 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
               </div>
             </div>
           </div>
-        )}
+        </div>
 
         {/* 3. Course Sections & Grids */}
         {loading ? (

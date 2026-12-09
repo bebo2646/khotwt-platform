@@ -362,6 +362,14 @@ export default function Home() {
               <BookOpen className="w-4 h-4" />
               <span>تصفح الكورسات</span>
             </Link>
+
+            <Link
+              to="/teacher"
+              className="px-7 py-3.5 rounded-2xl font-bold text-sm text-[var(--text-color)] bg-[var(--card-bg)] hover:bg-[var(--card-inner-bg)] border border-[var(--border-color)] hover:border-[var(--primary-color)]/60 transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <GraduationCap className="w-4 h-4 text-[var(--accent-color)]" />
+              <span>هل أنت معلم؟ انضم كمدرس</span>
+            </Link>
           </div>
 
           {/* Trust Highlights Strip */}
@@ -1021,13 +1029,20 @@ export default function Home() {
             سجل حسابك كطالب مجاناً، واشحن محفظتك وابدأ بحضور شروحات المعلمين والخبراء الأفضل في مجالاتهم.
           </p>
 
-          <div className="pt-3">
+          <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
             <Link 
               to="/register" 
               className="px-8 py-3.5 bg-white hover:bg-slate-100 text-[#241463] rounded-2xl font-black shadow-xl text-sm active:scale-95 transition-all inline-flex items-center gap-2 cursor-pointer"
             >
               <Rocket className="w-4 h-4 text-[#6D5DFC]" />
               <span>أنشئ حسابك المجاني اليوم</span>
+            </Link>
+            <Link
+              to="/teacher"
+              className="px-7 py-3.5 bg-white/10 hover:bg-white/20 text-white border border-white/25 rounded-2xl font-black text-sm active:scale-95 transition-all inline-flex items-center gap-2 cursor-pointer"
+            >
+              <GraduationCap className="w-4 h-4 text-[#40c9ff]" />
+              <span>بوابة المعلمين</span>
             </Link>
           </div>
 

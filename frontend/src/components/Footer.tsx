@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Facebook, Twitter, Instagram, Youtube, Mail, Phone, MapPin } from 'lucide-react'
+import BrandLogo from './BrandLogo'
 
 export default function Footer() {
   return (
@@ -14,13 +15,9 @@ export default function Footer() {
           
           {/* Brand & Description */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <img src="/logo.png" alt="شعار خطوتك" className="h-8 w-8 object-contain shrink-0" />
-              <h3 className="text-xl font-black text-[var(--text-color)] flex items-center gap-1.5">
-                <span className="text-[var(--text-secondary)]">منصة</span>
-                <span className="text-[var(--primary-color)]">خطو</span><span className="text-[var(--text-color)]">تك</span>
-              </h3>
-            </div>
+            <Link to="/" className="inline-flex items-center hover:opacity-95 transition-opacity">
+              <BrandLogo size="lg" />
+            </Link>
             <p className="text-xs text-[var(--text-muted)] font-medium leading-relaxed">
               منصة تعليمية تفاعلية تجمع أفضل المعلمين والدورات والاختبارات الذكية في مكان واحد، لتمنحك تجربة تساعدك على التفوق بثقة.
             </p>
@@ -76,6 +73,7 @@ export default function Footer() {
               <li><Link to="/departments" className="hover:text-[var(--accent-color)] transition-colors">أقسام المنصة</Link></li>
               <li><Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors">تصفح الكورسات</Link></li>
               <li><Link to="/teachers" className="hover:text-[var(--accent-color)] transition-colors">معلمو المنصة</Link></li>
+              <li><Link to="/teacher" className="hover:text-[var(--accent-color)] transition-colors">للمعلمين</Link></li>
               <li><Link to="/login" className="hover:text-[var(--accent-color)] transition-colors">تسجيل الدخول</Link></li>
             </ul>
           </div>

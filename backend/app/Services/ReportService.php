@@ -2,135 +2,132 @@
 
 namespace App\Services;
 
-use App\Models\WalletTransaction;
-use App\Models\User;
-use App\Models\Course;
-use App\Models\Package;
-use App\Models\Unit;
-use App\Models\Lesson;
+use App\Models\MoneyLedger;
 use Illuminate\Support\Facades\DB;
 
 class ReportService
 {
     /**
-     * Compile general sales and revenue reports.
+     * Compile general sales and revenue reports strictly from money_ledger.
      */
-    public function getAdminSalesReport()
+    public function getAdminSalesReport(?string $range = 'all', ?string $startDate = null, ?string $endDate = null): array
     {
-        $transactions = WalletTransaction::whereIn('type', ['purchase', 'refund'])
-            ->with('wallet.student')
-            ->latest()
+        $baseQuery = MoneyLedger::whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES);
+        MoneyLedgerService::applyPeriodFilter($baseQuery, $range, $startDate, $endDate);
+
+        $rows = (clone $baseQuery)
+            ->with(['student:id,name', 'teacher:id,name', 'course:id,title', 'exam:id,title'])
+            ->orderByDesc('occurred_at')
             ->get();
 
-        $refundedKeys = [];
-        foreach ($transactions as $tx) {
-            if ($tx->type === 'refund') {
-                $refId = $tx->reference_id;
-                $itemType = 'course';
-                if (str_contains($tx->description, 'باقة')) {
-                    $itemType = 'bundle';
-                } elseif (str_contains($tx->description, 'محاضرة') || str_contains($tx->description, 'درس')) {
-                    $itemType = 'lesson';
-                }
-                $refundedKeys[$tx->wallet_id][$refId][$itemType] = true;
-            }
-        }
-
-        $sales = $transactions->filter(function ($tx) use ($refundedKeys) {
-            if ($tx->type !== 'purchase') return false;
-            $refId = $tx->reference_id;
-            $itemType = 'course';
-            if (str_contains($tx->description, 'باقة')) {
-                $itemType = 'bundle';
-            } elseif (str_contains($tx->description, 'محاضرة') || str_contains($tx->description, 'درس')) {
-                $itemType = 'lesson';
-            }
-            return !isset($refundedKeys[$tx->wallet_id][$refId][$itemType]);
+        $sales = $rows->map(function (MoneyLedger $row) {
+            return [
+                'id' => $row->id,
+                'event_type' => $row->event_type,
+                'amount' => (float) $row->amount_paid,
+                'amount_paid' => (float) $row->amount_paid,
+                'teacher_share' => (float) $row->teacher_share,
+                'platform_share' => (float) $row->platform_share,
+                'description' => $row->description ?: $row->event_type,
+                'payment_method' => $row->payment_method,
+                'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
+                'wallet' => [
+                    'student' => [
+                        'name' => $row->student?->name ?? 'طالب غير محدد',
+                    ],
+                ],
+                'teacher_name' => $row->teacher?->name ?? 'المنصة',
+            ];
         })->values();
 
-        $monthlySales = WalletTransaction::whereIn('type', ['purchase', 'refund'])
+        $driver = DB::connection()->getDriverName();
+        $monthExpr = $driver === 'pgsql'
+            ? "TO_CHAR(occurred_at, 'YYYY-MM')"
+            : "DATE_FORMAT(occurred_at, '%Y-%m')";
+
+        $monthlySales = (clone $baseQuery)
             ->select(
-                DB::raw("COALESCE(SUM(CASE WHEN type = 'purchase' THEN amount ELSE -amount END), 0) as total"),
-                DB::raw("TO_CHAR(created_at, 'YYYY-MM') as month")
+                DB::raw('COALESCE(SUM(amount_paid), 0) as total'),
+                DB::raw("{$monthExpr} as month")
             )
             ->groupBy('month')
             ->orderBy('month', 'desc')
             ->get();
 
+        $totals = (clone $baseQuery)->selectRaw('
+            COALESCE(SUM(amount_paid_piasters), 0) as paid_p,
+            COALESCE(SUM(teacher_share_piasters), 0) as teacher_p,
+            COALESCE(SUM(platform_share_piasters), 0) as platform_p
+        ')->first();
+
+        $totalRevenue = round(((int) ($totals->paid_p ?? 0)) / 100, 2);
+        $teacherShareTotal = round(((int) ($totals->teacher_p ?? 0)) / 100, 2);
+        $platformShareTotal = round(((int) ($totals->platform_p ?? 0)) / 100, 2);
+
         return [
             'sales' => $sales,
             'monthlySales' => $monthlySales,
+            'total_revenue' => $totalRevenue,
+            'teacher_share_total' => $teacherShareTotal,
+            'platform_share_total' => $platformShareTotal,
         ];
     }
 
     /**
-     * Compile teacher financial share report.
+     * Compile teacher financial share report strictly from money_ledger (no hardcoded commission %).
      */
-    public function getTeacherRevenueReport(int $teacherId)
+    public function getTeacherRevenueReport(int $teacherId, ?string $range = 'all', ?string $startDate = null, ?string $endDate = null): array
     {
-        $t = User::findOrFail($teacherId);
-        $tCourseIds = Course::where('teacher_id', $t->id)->pluck('id');
-        $tCourseIdsStr = $tCourseIds->map(fn($id) => (string)$id)->toArray();
+        $query = MoneyLedger::where('teacher_id', $teacherId)
+            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES);
+        MoneyLedgerService::applyPeriodFilter($query, $range, $startDate, $endDate);
 
-        $tPackageIds = Package::whereIn('course_id', $tCourseIds)->pluck('id')->toArray();
-        $tPackageIdsStr = array_map('strval', $tPackageIds);
+        $rows = (clone $query)
+            ->with(['student:id,name', 'course:id,title', 'exam:id,title'])
+            ->orderByDesc('occurred_at')
+            ->get();
 
-        $tUnitIds = Unit::whereIn('course_id', $tCourseIds)->pluck('id');
-        $tLessonIds = Lesson::whereIn('unit_id', $tUnitIds)->pluck('id')->toArray();
-        $tLessonIdsStr = array_map('strval', $tLessonIds);
+        $grossPiasters = 0;
+        $refundPiasters = 0;
+        $teacherSharePiasters = 0;
+        $platformSharePiasters = 0;
 
-        // Sum purchases
-        $purchasesQuery = WalletTransaction::where('type', 'purchase')
-            ->where(function ($q) use ($tCourseIdsStr, $tPackageIdsStr, $tLessonIdsStr) {
-                $q->where(function ($sq) use ($tCourseIdsStr) {
-                    $sq->where('description', 'like', '%شراء كورس%')
-                        ->whereIn('reference_id', $tCourseIdsStr);
-                })->orWhere(function ($sq) use ($tPackageIdsStr) {
-                    $sq->where('description', 'like', '%شراء باقة%')
-                        ->whereIn('reference_id', $tPackageIdsStr);
-                })->orWhere(function ($sq) use ($tLessonIdsStr) {
-                    $sq->where(function ($lq) {
-                        $lq->where('description', 'like', '%شراء محاضرة%')
-                            ->orWhere('description', 'like', '%شراء درس%');
-                    })->whereIn('reference_id', $tLessonIdsStr);
-                });
-            });
+        foreach ($rows as $row) {
+            if ($row->event_type === 'refund' || $row->amount_paid_piasters < 0) {
+                $refundPiasters += abs((int) $row->amount_paid_piasters);
+            } else {
+                $grossPiasters += (int) $row->amount_paid_piasters;
+            }
+            $teacherSharePiasters += (int) $row->teacher_share_piasters;
+            $platformSharePiasters += (int) $row->platform_share_piasters;
+        }
 
-        $totalPurchases = $purchasesQuery->sum('amount');
-        $purchasesList = $purchasesQuery->with('wallet.student')->latest()->get();
+        $netPiasters = $grossPiasters - $refundPiasters;
 
-        // Sum refunds
-        $refundsQuery = WalletTransaction::where('type', 'refund')
-            ->where(function ($q) use ($tCourseIdsStr, $tPackageIdsStr, $tLessonIdsStr) {
-                $q->where(function ($sq) use ($tCourseIdsStr) {
-                    $sq->where('description', 'like', '%استرجاع كورس%')
-                        ->whereIn('reference_id', $tCourseIdsStr);
-                })->orWhere(function ($sq) use ($tPackageIdsStr) {
-                    $sq->where('description', 'like', '%استرجاع باقة%')
-                        ->whereIn('reference_id', $tPackageIdsStr);
-                })->orWhere(function ($sq) use ($tLessonIdsStr) {
-                    $sq->where('description', 'like', '%استرجاع محاضرة%')
-                        ->whereIn('reference_id', $tLessonIdsStr);
-                });
-            });
-
-        $totalRefunds = $refundsQuery->sum('amount');
-
-        // Net Revenue
-        $netRevenue = max(0, $totalPurchases - $totalRefunds);
-
-        // Teacher share calculations (e.g. 85%)
-        $systemRatio = 0.15; // 15% platform fee
-        $teacherShare = $netRevenue * (1 - $systemRatio);
-        $systemShare = $netRevenue * $systemRatio;
+        $transactions = $rows->map(function (MoneyLedger $row) {
+            return [
+                'id' => $row->id,
+                'event_type' => $row->event_type,
+                'amount' => (float) $row->amount_paid,
+                'teacher_share' => (float) $row->teacher_share,
+                'platform_share' => (float) $row->platform_share,
+                'description' => $row->description ?: $row->event_type,
+                'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
+                'wallet' => [
+                    'student' => [
+                        'name' => $row->student?->name ?? 'طالب',
+                    ],
+                ],
+            ];
+        })->values();
 
         return [
-            'gross_revenue' => $totalPurchases,
-            'refunded_revenue' => $totalRefunds,
-            'net_revenue' => $netRevenue,
-            'teacher_share' => $teacherShare,
-            'system_share' => $systemShare,
-            'transactions' => $purchasesList,
+            'gross_revenue' => round($grossPiasters / 100, 2),
+            'refunded_revenue' => round($refundPiasters / 100, 2),
+            'net_revenue' => round($netPiasters / 100, 2),
+            'teacher_share' => round($teacherSharePiasters / 100, 2),
+            'system_share' => round($platformSharePiasters / 100, 2),
+            'transactions' => $transactions,
         ];
     }
 }

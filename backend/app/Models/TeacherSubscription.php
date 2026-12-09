@@ -21,6 +21,7 @@ class TeacherSubscription extends Model
         'final_price',
         'allocated_storage_from_sales',
         'auto_expand_storage',
+        'video_gb_used',
     ];
 
     protected $casts = [
@@ -33,6 +34,7 @@ class TeacherSubscription extends Model
         'final_price' => 'decimal:2',
         'allocated_storage_from_sales' => 'float',
         'auto_expand_storage' => 'boolean',
+        'video_gb_used' => 'float',
     ];
 
     protected $appends = [
@@ -64,6 +66,11 @@ class TeacherSubscription extends Model
     public function payments()
     {
         return $this->hasMany(SubscriptionPayment::class, 'teacher_subscription_id');
+    }
+
+    public function invoices()
+    {
+        return $this->hasMany(SubscriptionInvoice::class, 'teacher_subscription_id');
     }
 
     public function resourceOverride()

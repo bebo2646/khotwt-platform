@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import EmptyState from '../../components/EmptyState'
 import { useTaxonomyStore } from '../../store/taxonomyStore'
+import { formatCurrencyEGP } from '../../utils/formatters'
 
 interface TeacherItem {
   id: number
@@ -41,7 +42,7 @@ interface TeacherItem {
   subject: string
   experience: string
   bio: string
-  status: 'active' | 'disabled'
+  approval_status: 'pending' | 'approved' | 'rejected' | 'disabled'
   courses_count: number
   grades: string[]
   avatar?: string
@@ -396,7 +397,7 @@ export default function TeachersList() {
     setExperience(t.experience)
     setBio(t.bio)
     setSelectedGrades(t.grades || [])
-    setStatus(t.status)
+    setStatus(t.approval_status === 'approved' ? 'active' : 'disabled')
     setTeachingMode(t.teaching_mode || 'online')
     setAvatar(t.avatar || '')
     setShowAddForm(true)
@@ -431,9 +432,9 @@ export default function TeachersList() {
     }
   }
 
-  // Toggle user status (Disable / Enable)
+  // Toggle user approval status (Disable / Enable)
   const handleToggleStatus = (t: TeacherItem) => {
-    const isEnabling = t.status !== 'active'
+    const isEnabling = t.approval_status !== 'approved'
     useModalStore.getState().showConfirm({
       title: 'تغيير حالة حساب المعلم',
       description: `هل أنت متأكد من ${isEnabling ? 'تفعيل' : 'تعطيل'} حساب المعلم "${t.name}"؟`,
@@ -608,15 +609,18 @@ export default function TeachersList() {
     });
   }, [teachers, searchTerm, selectedSubject, selectedPlan, selectedPaymentStatus, selectedSubStatus]);
 
-  const revenueThisMonth = React.useMemo(() => {
-    return teachers.reduce((sum, t) => {
-      const sub = t.teacher_subscription;
-      if (sub && sub.payment_status?.toLowerCase() === 'paid') {
-        return sum + (Number(sub.final_price) || 0);
-      }
-      return sum;
-    }, 0);
-  }, [teachers]);
+  const [monthlySubscriptionRevenue, setMonthlySubscriptionRevenue] = React.useState<number>(0)
+
+  React.useEffect(() => {
+    API.get('/admin/financial/dashboard', { params: { range: 'this_month' } })
+      .then((res) => {
+        const val = Number(res.data?.summary?.saas_subscription_revenue ?? 0)
+        setMonthlySubscriptionRevenue(Number.isFinite(val) ? val : 0)
+      })
+      .catch(() => {
+        setMonthlySubscriptionRevenue(0)
+      })
+  }, [])
 
   const teachersNearExpiry = React.useMemo(() => {
     return teachers.filter((t) => {
@@ -674,7 +678,7 @@ export default function TeachersList() {
         <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
             <span className="text-xs text-[var(--text-secondary)] font-medium">المعلمين النشطين</span>
-            <h3 className="text-2xl font-black text-[var(--success-color)]">{teachers.filter(t => t.status === 'active').length}</h3>
+            <h3 className="text-2xl font-black text-[var(--success-color)]">{teachers.filter(t => t.approval_status === 'approved').length}</h3>
           </div>
           <div className="p-3 bg-[var(--success-color)]/10 rounded-xl">
             <ShieldCheck className="w-6 h-6 text-[var(--success-color)]" />
@@ -692,11 +696,11 @@ export default function TeachersList() {
           </div>
         </div>
 
-        {/* Revenue This Month Card */}
+        {/* Revenue This Month Card (from money_ledger) */}
         <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">إيرادات هذا الشهر</span>
-            <h3 className="text-2xl font-black text-[var(--success-color)]">{revenueThisMonth.toFixed(2)} ج.م</h3>
+            <span className="text-xs text-[var(--text-secondary)] font-medium">إيرادات اشتراكات هذا الشهر</span>
+            <h3 className="text-2xl font-black text-[var(--success-color)] tabular-money">{formatCurrencyEGP(monthlySubscriptionRevenue)}</h3>
           </div>
           <div className="p-3 bg-[var(--success-color)]/10 rounded-xl">
             <DollarSign className="w-6 h-6 text-[var(--success-color)]" />
@@ -1012,12 +1016,12 @@ export default function TeachersList() {
                         <button
                           onClick={() => handleToggleStatus(t)}
                           className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
-                            t.status === 'active'
+                            t.approval_status === 'approved'
                               ? 'bg-emerald-500/10 border-emerald-500/20 text-brand-success'
                               : 'bg-rose-500/10 border-rose-500/20 text-rose-500'
                           }`}
                         >
-                          {t.status === 'active' ? 'نشط' : 'معطل'}
+                          {t.approval_status === 'approved' ? 'نشط' : t.approval_status === 'pending' ? 'قيد المراجعة' : t.approval_status === 'rejected' ? 'مرفوض' : 'معطل'}
                         </button>
                       </div>
                     </div>

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\StudentActivityService;
 use App\Services\SecurityMonitoringService;
+use App\Services\UserApprovalService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -82,17 +83,17 @@ class AuthController extends Controller
         $settings = \App\Models\PlatformSetting::first();
         $requireApproval = $settings ? (bool)$settings->require_student_approval : false;
 
-        $student = User::create([
+        $student = new User([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'role' => 'student',
             'phone' => $request->phone,
             'parent_phone' => $request->parent_phone,
-            'status' => $requireApproval ? 'pending' : 'active',
             'grades' => [$request->grade],
             'student_type' => $request->student_type,
         ]);
+        UserApprovalService::setApprovalStatus($student, $requireApproval ? 'pending' : 'approved');
 
         // Auto create wallet for the student
         Wallet::create([
@@ -102,9 +103,9 @@ class AuthController extends Controller
 
         RateLimiter::clear($throttleKey);
 
-        if ($student->status === 'pending') {
+        if ($student->approval_status === 'pending') {
             return response()->json([
-                'status' => 'pending',
+                'approval_status' => 'pending',
                 'message' => 'سيتم مراجعة بياناتك خلال 24 ساعة للتحقق من صحتها.',
                 'user' => $student,
             ], 201);
@@ -126,6 +127,98 @@ class AuthController extends Controller
             'token' => $token,
             'session_token' => $currentSessionToken,
             'current_session_token' => $currentSessionToken,
+        ], 201);
+    }
+
+    /**
+     * Self-registration endpoint for new teachers arriving from /teacher/register.
+     * Creates an active teacher account, assigns starter subscription shell, and logs them in so they land on /teacher/plans.
+     */
+    public function registerTeacher(Request $request)
+    {
+        $settings = \App\Models\PlatformSetting::first();
+        if ($settings && $settings->maintenance_mode) {
+            return response()->json([
+                'maintenance' => true,
+                'message' => $settings->maintenance_message ?? 'نعتذر لكم، يتم حالياً إجراء تحديثات لتحسين المنصة.',
+                'eta' => $settings->maintenance_eta,
+            ], 503);
+        }
+
+        $ip = $request->ip();
+        $throttleKey = 'teacher_register_attempts:' . $ip;
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $minutes = ceil($seconds / 60);
+            throw ValidationException::withMessages([
+                'email' => ["تم إرسال عدة طلبات تسجيل في وقت قصير. يرجى المحاولة بعد {$minutes} دقيقة."],
+            ]);
+        }
+        RateLimiter::hit($throttleKey, 300);
+
+        if ($request->has('phone') && is_string($request->input('phone'))) {
+            $clean = preg_replace('/\D/', '', $request->input('phone'));
+            if (str_starts_with($clean, '00201') && strlen($clean) === 14) {
+                $clean = '0' . substr($clean, 4);
+            } elseif (str_starts_with($clean, '201') && strlen($clean) === 12) {
+                $clean = '0' . substr($clean, 2);
+            }
+            $request->merge(['phone' => $clean]);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:255'],
+            'email' => 'required|string|email|unique:users,email|max:255',
+            'phone' => ['required', 'string', 'regex:/^01[0125][0-9]{8}$/'],
+            'subject' => 'required|string|max:150',
+            'teaching_mode' => 'nullable|string|in:online,center,both',
+            'bio' => 'nullable|string|max:1000',
+            'password' => 'required|string|min:6|confirmed',
+        ], [
+            'name.required' => 'يرجى إدخال اسمك الكامل.',
+            'email.unique' => 'البريد الإلكتروني مسجل مسبقاً.',
+            'phone.regex' => 'يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقماً.',
+            'subject.required' => 'يرجى اختيار المادة أو التخصص.',
+            'password.confirmed' => 'تأكيد كلمة المرور غير متطابق.',
+        ]);
+
+        $baseSlug = trim(preg_replace('/[\s_]+/u', '-', $validated['name']), '-');
+        $slug = $baseSlug ?: ('teacher-' . time());
+        $suffix = 1;
+        while (User::where('slug', $slug)->exists()) {
+            $slug = ($baseSlug ?: 'teacher') . '-' . $suffix++;
+        }
+
+        $teacher = new User([
+            'name' => trim($validated['name']),
+            'email' => strtolower(trim($validated['email'])),
+            'password' => Hash::make($validated['password']),
+            'role' => 'teacher',
+            'phone' => $validated['phone'],
+            'subject' => $validated['subject'],
+            'teaching_mode' => $validated['teaching_mode'] ?? 'online',
+            'bio' => $validated['bio'] ?? null,
+            'slug' => $slug,
+            'must_change_password' => false,
+            'device_id' => substr($request->header('User-Agent') . ' (' . $request->ip() . ')', 0, 255),
+            'last_activity' => now(),
+        ]);
+        UserApprovalService::setApprovalStatus($teacher, 'pending');
+
+        RateLimiter::clear($throttleKey);
+
+        // Do NOT create an active subscription and do NOT issue an auth token until admin approves
+        return response()->json([
+            'message' => 'تم استلام طلب انضمامك كمعلم بنجاح. حسابك قيد المراجعة، وسيتم تفعيله بعد موافقة الإدارة.',
+            'approval_status' => 'pending',
+            'teacher' => [
+                'id' => $teacher->id,
+                'name' => $teacher->name,
+                'email' => $teacher->email,
+                'phone' => $teacher->phone,
+                'subject' => $teacher->subject,
+                'approval_status' => $teacher->approval_status,
+            ],
         ], 201);
     }
 
@@ -245,7 +338,7 @@ class AuthController extends Controller
         // CASE 3 — VALID LOGIN:
         RateLimiter::clear($throttleKey);
 
-        if ($user->status === 'disabled') {
+        if ($user->approval_status === 'disabled') {
             return response()->json(['message' => 'تم تعطيل هذا الحساب. يرجى التواصل مع الإدارة.'], 403);
         }
 
@@ -259,21 +352,32 @@ class AuthController extends Controller
             ], 503);
         }
 
-        if ($user->role === 'student') {
-            if ($user->status === 'pending') {
-                return response()->json([
-                    'status' => 'pending',
-                    'message' => 'حسابك قيد المراجعة.',
-                ], 403);
-            }
+        if ($user->approval_status === 'pending') {
+            return response()->json([
+                'approval_status' => 'pending',
+                'role' => $user->role,
+                'message' => $user->role === 'teacher'
+                    ? 'حسابك قيد المراجعة، وسيتم تفعيله بعد موافقة الإدارة.'
+                    : 'حسابك قيد المراجعة.',
+            ], 403);
+        }
 
-            if ($user->status === 'rejected') {
-                return response()->json([
-                    'status' => 'rejected',
-                    'message' => 'تم رفض الحساب.',
-                    'rejection_reason' => $user->rejection_reason ?? 'لا يوجد سبب محدد',
-                ], 403);
-            }
+        if ($user->approval_status === 'rejected') {
+            return response()->json([
+                'approval_status' => 'rejected',
+                'role' => $user->role,
+                'message' => $user->role === 'teacher'
+                    ? 'تم رفض طلب انضمامك كمعلم.'
+                    : 'تم رفض الحساب.',
+                'rejection_reason' => $user->rejection_reason ?? 'لا يوجد سبب محدد',
+            ], 403);
+        }
+
+        if ($user->approval_status !== 'approved') {
+            return response()->json([
+                'approval_status' => $user->approval_status,
+                'message' => 'لا يمكن تسجيل الدخول بحالة الحساب الحالية.',
+            ], 403);
         }
 
         // Deactivate previous sessions: delete existing Sanctum tokens
@@ -300,8 +404,15 @@ class AuthController extends Controller
 
         SecurityMonitoringService::handleSuccessfulLogin($request, $user);
 
+        $userPayload = $user->toArray();
+        if ($user->role === 'teacher') {
+            $userPayload['has_active_subscription'] = \App\Models\TeacherSubscription::where('teacher_id', $user->id)
+                ->whereRaw('LOWER(status) = ?', ['active'])
+                ->exists();
+        }
+
         return response()->json([
-            'user' => $user,
+            'user' => $userPayload,
             'token' => $token,
             'session_token' => $currentSessionToken,
             'current_session_token' => $currentSessionToken,
@@ -341,7 +452,13 @@ class AuthController extends Controller
         if ($user->isStudent()) {
             $user->load('wallet');
         }
-        return response()->json($user);
+        $payload = $user->toArray();
+        if ($user->role === 'teacher') {
+            $payload['has_active_subscription'] = \App\Models\TeacherSubscription::where('teacher_id', $user->id)
+                ->whereRaw('LOWER(status) = ?', ['active'])
+                ->exists();
+        }
+        return response()->json($payload);
     }
 
     /**
@@ -407,7 +524,10 @@ class AuthController extends Controller
             'email' => 'required|string|email',
         ]);
         
-        $user = User::where('email', $request->email)->where('status', 'rejected')->first();
+        $user = User::where('email', $request->email)
+            ->where('role', 'student')
+            ->where('approval_status', 'rejected')
+            ->first();
         if ($user) {
             // Delete Sanctum tokens
             $user->tokens()->delete();

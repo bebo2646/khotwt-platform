@@ -11,6 +11,7 @@ import {
   KeyRound,
   Wallet,
   Layers,
+  GraduationCap,
 } from 'lucide-react'
 
 export interface DashboardNavItem {
@@ -59,6 +60,7 @@ export const STUDENT_NAV_ITEMS: DashboardNavItem[] = [
   { id: 'student-exams', to: '/exams', label: 'الامتحانات', icon: ClipboardList, priority: 3 },
   { id: 'student-wallet', to: '/student/wallet', label: 'المحفظة', icon: Wallet, priority: 4 },
   { id: 'student-departments', to: '/departments', label: 'الأقسام', icon: Layers, priority: 5 },
+  { id: 'student-for-teachers', to: '/teacher', label: 'للمعلمين', icon: GraduationCap, priority: 6 },
 ]
 
 /**

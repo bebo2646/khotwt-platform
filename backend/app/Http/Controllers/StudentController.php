@@ -3980,6 +3980,39 @@ class StudentController extends Controller
     }
 
     /**
+     * Quick update of student's educational grade/stage directly from /student/dashboard.
+     */
+    public function updateStage(Request $request)
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'grade' => 'required|string|max:100',
+        ], [
+            'grade.required' => 'يرجى اختيار الصف أو المرحلة الدراسية.',
+        ]);
+
+        $gradeSlug = trim($validated['grade']);
+        $user->grades = [$gradeSlug];
+        $user->save();
+
+        $gradeModel = \App\Models\AcademicGrade::with('stage')->where('slug', $gradeSlug)->first();
+        $stageModel = $gradeModel ? $gradeModel->stage : null;
+        $gradeName = $gradeModel ? $gradeModel->name : $this->resolveGradeArabicName($gradeSlug);
+
+        return response()->json([
+            'message' => 'تم تحديث مرحلتك الدراسية بنجاح.',
+            'user' => $user,
+            'profile_info' => [
+                'has_grade' => true,
+                'grade_key' => $gradeSlug,
+                'grade_name' => $gradeName,
+                'stage_name' => $stageModel ? $stageModel->name : '',
+                'sector' => ($stageModel && $stageModel->sector === 'university') ? 'university' : 'school',
+            ],
+        ]);
+    }
+
+    /**
      * Check if a teacher has remaining student slots for subscription.
      */
     private function checkTeacherCapacity($studentId, $teacherId)
@@ -4028,31 +4061,70 @@ class StudentController extends Controller
     }
 
     /**
-     * Get recommended courses for student based on educational stage/grade or faculty/band,
-     * latest courses published in the last 7 days, and courses to explore other stages.
+     * Return courses, packages, and monthly exams strictly filtered on the server
+     * by the authenticated student's profile grade/stage.
+     * If the student has no grade/stage set, returns stage_missing = true and empty lists (never falls back to everything).
      */
     public function recommendedCourses(Request $request)
     {
         $user = $request->user();
         $studentGrades = $user ? ($user->grades ?? []) : [];
-        if (!is_array($studentGrades)) {
-            $studentGrades = [$studentGrades];
+        if (is_string($studentGrades)) {
+            $decoded = json_decode($studentGrades, true);
+            $studentGrades = is_array($decoded) ? $decoded : (trim($studentGrades) !== '' ? [trim($studentGrades)] : []);
+        } elseif (!is_array($studentGrades)) {
+            $studentGrades = [];
         }
 
-        $studentGrade = !empty($studentGrades) ? $studentGrades[0] : null;
-        $studentCategory = $user ? $user->category : null;
+        $studentGrades = array_values(array_filter(array_map(fn ($g) => trim((string) $g), $studentGrades), fn ($g) => $g !== ''));
+        $studentGrade = $studentGrades[0] ?? null;
 
-        // Find grade details from database to know if university or school
-        $gradeModel = null;
-        $stageModel = null;
-        if ($studentGrade) {
-            $gradeModel = \App\Models\AcademicGrade::with('stage')->where('slug', $studentGrade)->first();
-            $stageModel = $gradeModel ? $gradeModel->stage : null;
+        // If student stage/grade is empty: do NOT fall back to showing all courses/packages/exams
+        if (empty($studentGrade)) {
+            return response()->json([
+                'stage_missing' => true,
+                'courses' => [],
+                'packages' => [],
+                'monthly_exams' => [],
+                'recommended' => [],
+                'latest' => [],
+                'exploreOther' => [],
+                'allCourses' => [],
+                'profile_info' => [
+                    'has_grade' => false,
+                    'grade_key' => null,
+                    'grade_name' => '',
+                    'stage_name' => '',
+                    'is_university' => false,
+                    'sector' => 'school',
+                ],
+            ]);
         }
 
-        $isUniversity = ($stageModel && $stageModel->sector === 'university') || ($studentCategory === 'university');
-        $gradeName = $gradeModel ? $gradeModel->name : ($studentGrade ? (new \App\Http\Controllers\PublicController())->translateGrade($studentGrade) : '');
+        // Resolve grade/stage metadata & canonical aliases so prep_3 / third_prep / third_preparatory match accurately
+        $gradeModel = \App\Models\AcademicGrade::with('stage')->where('slug', $studentGrade)->first();
+        $stageModel = $gradeModel ? $gradeModel->stage : null;
+        $isUniversity = ($stageModel && $stageModel->sector === 'university') || ($user->category === 'university');
+        $gradeName = $gradeModel
+            ? $gradeModel->name
+            : $this->resolveGradeArabicName($studentGrade);
         $stageName = $stageModel ? $stageModel->name : '';
+
+        $aliasGroups = [
+            ['first_preparatory', 'first_prep', '1st_prep', 'prep_1', '1_prep'],
+            ['second_preparatory', 'second_prep', '2nd_prep', 'prep_2', '2_prep'],
+            ['third_preparatory', 'third_prep', '3rd_prep', 'prep_3', '3_prep'],
+            ['first_secondary', 'first_sec', '1st_secondary', 'sec_1', '1_secondary', 'secondary_1'],
+            ['second_secondary', 'second_sec', '2nd_secondary', 'sec_2', '2_secondary', 'secondary_2'],
+            ['third_secondary', 'third_sec', '3rd_secondary', 'sec_3', '3_secondary', 'secondary_3'],
+        ];
+        $matchingGradeKeys = [$studentGrade];
+        foreach ($aliasGroups as $group) {
+            if (in_array(strtolower($studentGrade), $group, true)) {
+                $matchingGradeKeys = array_values(array_unique(array_merge($matchingGradeKeys, $group)));
+                break;
+            }
+        }
 
         $eagerRelations = [
             'teacher' => function ($q) {
@@ -4060,87 +4132,105 @@ class StudentController extends Controller
             },
             'childCourses' => function ($q) {
                 $q->withCount(['units', 'lessons']);
-            }
+            },
         ];
 
-        // 1. Recommended courses for student's specific grade or university year/band
-        $recommended = [];
-        if ($studentGrade) {
-            $recommendedQuery = \App\Models\Course::with($eagerRelations)
-                ->withCount(['units', 'lessons'])
-                ->where('is_published', true)
-                ->where(function($q) use ($studentGrade) {
-                    $q->where('grade', $studentGrade)
-                      ->orWhere(function($bq) use ($studentGrade) {
-                          $bq->where('is_bundle', true)
-                             ->whereHas('childCourses', function($cq) use ($studentGrade) {
-                                 $cq->where('grade', $studentGrade);
-                             });
-                      });
-                });
-
-            // If university faculty stage is known, also allow courses matching the category
-            if ($isUniversity && $stageModel) {
-                $recommendedQuery->orWhere(function($uq) use ($stageModel) {
-                    $uq->where('is_published', true)
-                       ->where('category', $stageModel->slug);
-                });
-            }
-
-            $recommended = $recommendedQuery
-                ->orderBy('created_at', 'desc')
-                ->take(12)
-                ->get()
-                ->unique('id')
-                ->values();
-        }
-
-        // 2. Latest courses: published in the LAST 7 DAYS ONLY, ordered newest to oldest
-        $sevenDaysAgo = now()->subDays(7)->startOfDay();
-        $latest = \App\Models\Course::with($eagerRelations)
+        // 1. Courses strictly for the student's grade/stage
+        $stageCourses = \App\Models\Course::with($eagerRelations)
             ->withCount(['units', 'lessons'])
             ->where('is_published', true)
-            ->where(function ($q) use ($sevenDaysAgo) {
-                $q->where('created_at', '>=', $sevenDaysAgo)
-                  ->orWhere('last_content_updated_at', '>=', $sevenDaysAgo);
+            ->where(function ($q) use ($matchingGradeKeys) {
+                $q->whereIn('grade', $matchingGradeKeys)
+                  ->orWhere(function ($bq) use ($matchingGradeKeys) {
+                      $bq->where('is_bundle', true)
+                         ->whereHas('childCourses', function ($cq) use ($matchingGradeKeys) {
+                             $cq->whereIn('grade', $matchingGradeKeys);
+                         });
+                  });
             })
-            ->orderBy('created_at', 'desc')
-            ->take(12)
+            ->orderByDesc('created_at')
             ->get()
             ->unique('id')
             ->values();
 
-        // 3. Explore other stages / bands
-        $exploreQuery = \App\Models\Course::with($eagerRelations)
-            ->withCount(['units', 'lessons'])
-            ->where('is_published', true);
-
-        if ($studentGrade) {
-            $exploreQuery->where('grade', '!=', $studentGrade);
-        }
-
-        $exploreOther = $exploreQuery
-            ->orderBy('created_at', 'desc')
-            ->take(12)
+        // 2. Packages strictly for courses belonging to the student's grade/stage
+        $stagePackages = \App\Models\Package::with(['course.teacher:id,name,avatar,subject,slug'])
+            ->withCount('lessons')
+            ->whereHas('course', function ($q) use ($matchingGradeKeys) {
+                $q->where('is_published', true)
+                  ->whereIn('grade', $matchingGradeKeys);
+            })
+            ->orderByDesc('created_at')
             ->get()
-            ->unique('id')
+            ->map(function ($pkg) {
+                return [
+                    'id' => $pkg->id,
+                    'title' => $pkg->title,
+                    'description' => $pkg->description,
+                    'price' => $pkg->price,
+                    'discount' => $pkg->discount,
+                    'original_lessons_total' => $pkg->original_lessons_total,
+                    'lessons_count' => (int) ($pkg->lessons_count ?? 0),
+                    'course_id' => $pkg->course_id,
+                    'course_title' => $pkg->course?->title ?? '',
+                    'course_subject' => $pkg->course?->subject ?? '',
+                    'grade' => $pkg->course?->grade ?? '',
+                    'teacher_name' => $pkg->course?->teacher?->name ?? 'معلم',
+                    'teacher_avatar' => $pkg->course?->teacher?->avatar ?? null,
+                    'package_thumbnail' => $pkg->package_thumbnail,
+                    'cover_image' => $pkg->course?->cover_image ?? null,
+                ];
+            })
             ->values();
 
-        // 4. All courses for general catalog searching
-        $allCourses = \App\Models\Course::with($eagerRelations)
-            ->withCount(['units', 'lessons'])
+        // 3. Monthly exams strictly for the student's grade/stage
+        $purchasedExamIds = \App\Models\ExamPurchase::where('student_id', $user->id)
+            ->pluck('exam_id')
+            ->toArray();
+
+        $stageMonthlyExams = \App\Models\Exam::with(['teacher:id,name,avatar,subject'])
+            ->withCount('questions')
+            ->where('type', 'monthly_exam')
             ->where('is_published', true)
-            ->orderBy('created_at', 'desc')
-            ->take(50)
-            ->get();
+            ->where('is_active', true)
+            ->whereIn('grade', $matchingGradeKeys)
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function ($exam) use ($purchasedExamIds) {
+                return [
+                    'id' => $exam->id,
+                    'title' => $exam->title,
+                    'description' => $exam->description,
+                    'month' => $exam->month,
+                    'grade' => $exam->grade,
+                    'subject' => $exam->subject,
+                    'time_limit_minutes' => $exam->time_limit_minutes,
+                    'max_score' => $exam->max_score,
+                    'price' => $exam->price,
+                    'is_paid' => (bool) $exam->is_paid,
+                    'questions_count' => (int) ($exam->questions_count ?? 0),
+                    'is_purchased' => in_array($exam->id, $purchasedExamIds, true),
+                    'teacher' => $exam->teacher ? [
+                        'id' => $exam->teacher->id,
+                        'name' => $exam->teacher->name,
+                        'avatar' => $exam->teacher->avatar,
+                    ] : null,
+                ];
+            })
+            ->values();
 
         return response()->json([
-            'recommended' => $recommended,
-            'latest' => $latest,
-            'exploreOther' => $exploreOther,
-            'allCourses' => $allCourses,
+            'stage_missing' => false,
+            'courses' => $stageCourses,
+            'packages' => $stagePackages,
+            'monthly_exams' => $stageMonthlyExams,
+            // Backward-compatible keys strictly scoped to student's stage
+            'recommended' => $stageCourses,
+            'latest' => [],
+            'exploreOther' => [],
+            'allCourses' => $stageCourses,
             'profile_info' => [
-                'has_grade' => !empty($studentGrade),
+                'has_grade' => true,
                 'grade_key' => $studentGrade,
                 'grade_name' => $gradeName,
                 'stage_name' => $stageName,
@@ -4148,5 +4238,44 @@ class StudentController extends Controller
                 'sector' => $isUniversity ? 'university' : 'school',
             ],
         ]);
+    }
+
+    /**
+     * Fallback Arabic label lookup for grade slugs when not present in academic_grades.
+     */
+    private function resolveGradeArabicName(string $slug): string
+    {
+        $map = [
+            'first_primary' => 'الصف الأول الابتدائي',
+            'second_primary' => 'الصف الثاني الابتدائي',
+            'third_primary' => 'الصف الثالث الابتدائي',
+            'fourth_primary' => 'الصف الرابع الابتدائي',
+            'fifth_primary' => 'الصف الخامس الابتدائي',
+            'sixth_primary' => 'الصف السادس الابتدائي',
+            'first_preparatory' => 'الصف الأول الإعدادي',
+            'first_prep' => 'الصف الأول الإعدادي',
+            'prep_1' => 'الصف الأول الإعدادي',
+            'second_preparatory' => 'الصف الثاني الإعدادي',
+            'second_prep' => 'الصف الثاني الإعدادي',
+            'prep_2' => 'الصف الثاني الإعدادي',
+            'third_preparatory' => 'الصف الثالث الإعدادي',
+            'third_prep' => 'الصف الثالث الإعدادي',
+            'prep_3' => 'الصف الثالث الإعدادي',
+            'first_secondary' => 'الصف الأول الثانوي',
+            'first_sec' => 'الصف الأول الثانوي',
+            'sec_1' => 'الصف الأول الثانوي',
+            'second_secondary' => 'الصف الثاني الثانوي',
+            'second_sec' => 'الصف الثاني الثانوي',
+            'sec_2' => 'الصف الثاني الثانوي',
+            'third_secondary' => 'الصف الثالث الثانوي',
+            'third_sec' => 'الصف الثالث الثانوي',
+            'sec_3' => 'الصف الثالث الثانوي',
+            'alfrkh-alaoly' => 'الفرقة الأولى',
+            'alfrkh-altany' => 'الفرقة الثانية',
+            'alfrkh-altalh' => 'الفرقة الثالثة',
+            'alfrkh-alrabaah' => 'الفرقة الرابعة',
+        ];
+        $key = strtolower(trim($slug));
+        return $map[$key] ?? $slug;
     }
 }

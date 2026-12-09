@@ -298,14 +298,57 @@ export function toArabicNumerals(val: string | number | undefined | null): strin
 }
 
 /**
- * Formats a currency amount in Egyptian Pounds with Eastern Arabic numerals.
- * e.g., 250 -> '٢٥٠ جنيه'
+ * Formats a numeric value using Western digits (0-9) with comma grouping.
+ */
+export function formatNumberWestern(
+  amount: number | string | undefined | null,
+  options?: { minimumFractionDigits?: number; maximumFractionDigits?: number }
+): string {
+  if (amount === undefined || amount === null || amount === '') return '0'
+  const num = typeof amount === 'string' ? Number(amount.replace(/,/g, '')) : Number(amount)
+  if (!Number.isFinite(num)) return String(amount)
+
+  const rounded = Math.round(num * 100) / 100
+  const isWhole = Math.abs(rounded - Math.round(rounded)) < 0.0001
+  const minFrac = options?.minimumFractionDigits ?? (isWhole ? 0 : 2)
+  const maxFrac = options?.maximumFractionDigits ?? (isWhole ? 0 : 2)
+
+  return new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: minFrac,
+    maximumFractionDigits: maxFrac,
+  }).format(rounded)
+}
+
+/**
+ * Single shared money formatter across Khatwtak:
+ * - Western digits (0-9) with comma thousands separator
+ * - Whole amounts without decimals: 1,300 ج.م
+ * - Fractional amounts with exactly two decimals: 649.95 ج.م
+ * - Currency symbol (ج.م) after the number
+ */
+export function formatCurrencyEGP(
+  amount: number | string | undefined | null,
+  options?: { freeLabel?: string; fromPiasters?: boolean }
+): string {
+  if (amount === undefined || amount === null || amount === '') {
+    return options?.freeLabel ?? '0 ج.م'
+  }
+  const raw = typeof amount === 'string' ? Number(amount.replace(/,/g, '')) : Number(amount)
+  if (!Number.isFinite(raw)) {
+    return `${amount} ج.م`
+  }
+  const value = options?.fromPiasters ? raw / 100 : raw
+  if (options?.freeLabel && value === 0) {
+    return options.freeLabel
+  }
+  const formatted = formatNumberWestern(value)
+  return `${formatted} ج.م`
+}
+
+/**
+ * Alias kept for backward compatibility; uses the unified EGP formatter.
  */
 export function formatEgp(amount: number | string | undefined | null): string {
-  if (amount === undefined || amount === null) return ''
-  const num = typeof amount === 'string' ? parseFloat(amount) : amount
-  if (isNaN(num)) return `${toArabicNumerals(amount)} جنيه`
-  const formatted = num % 1 === 0 ? num.toString() : num.toFixed(1)
-  return `${toArabicNumerals(formatted)} جنيه`
+  return formatCurrencyEGP(amount)
 }
 

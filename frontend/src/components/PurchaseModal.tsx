@@ -2,6 +2,8 @@ import React from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Wallet, Ticket, X, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import API from '../services/api'
+import { useSubmitGuard } from '../hooks/useSubmitGuard'
+import { formatCurrencyEGP } from '../utils/formatters'
 
 interface PurchaseModalProps {
   isOpen: boolean
@@ -26,7 +28,7 @@ export default function PurchaseModal({
 }: PurchaseModalProps) {
   const [paymentMethod, setPaymentMethod] = React.useState<'wallet' | 'code'>('wallet')
   const [code, setCode] = React.useState('')
-  const [loading, setLoading] = React.useState(false)
+  const { submitting: loading, run: runPurchase } = useSubmitGuard({ keyPrefix: 'checkout' })
   const [error, setError] = React.useState<string | null>(null)
   const [success, setSuccess] = React.useState<string | null>(null)
 
@@ -46,34 +48,34 @@ export default function PurchaseModal({
   }, [isOpen]);
 
   const handlePurchase = async () => {
-    if (loading) return
-    setLoading(true)
-    setError(null)
-    setSuccess(null)
+    await runPurchase(async (idempotencyKey) => {
+      setError(null)
+      setSuccess(null)
 
-    try {
-      const endpoint = type === 'course' ? `/courses/${itemId}/subscribe` : `/packages/${itemId}/subscribe`
-      const payload = paymentMethod === 'wallet' 
-        ? { payment_method: 'wallet' }
-        : { payment_method: 'code', code }
+      try {
+        const endpoint = type === 'course' ? `/courses/${itemId}/subscribe` : `/packages/${itemId}/subscribe`
+        const payload = paymentMethod === 'wallet' 
+          ? { payment_method: 'wallet' }
+          : { payment_method: 'code', code }
 
-      const res = await API.post(endpoint, payload)
-      setSuccess(res.data.message || 'تم الاشتراك بنجاح!')
-      
-      setTimeout(() => {
-        onSuccess(res.data.balance !== undefined ? parseFloat(res.data.balance) : walletBalance)
-        onClose()
-      }, 1500)
-    } catch (err: any) {
-      console.error(err)
-      if (err.response && err.response.data && err.response.data.message) {
-        setError(err.response.data.message)
-      } else {
-        setError('حدث خطأ أثناء إتمام عملية الشراء. يرجى المحاولة مرة أخرى.')
+        const res = await API.post(endpoint, payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        setSuccess(res.data.message || 'تم الاشتراك بنجاح!')
+        
+        setTimeout(() => {
+          onSuccess(res.data.balance !== undefined ? parseFloat(res.data.balance) : walletBalance)
+          onClose()
+        }, 1500)
+      } catch (err: any) {
+        console.error(err)
+        if (err.response && err.response.data && err.response.data.message) {
+          setError(err.response.data.message)
+        } else {
+          setError('حدث خطأ أثناء إتمام عملية الشراء. يرجى المحاولة مرة أخرى.')
+        }
       }
-    } finally {
-      setLoading(false)
-    }
+    })
   }
 
   if (!isOpen) return null
@@ -120,8 +122,8 @@ export default function PurchaseModal({
           {/* Price display */}
           <div className="my-6 p-4 bg-brand-surface/40 border border-[var(--border-color)] rounded-2xl flex justify-between items-center">
             <span className="text-sm text-slate-400 font-medium">سعر الاشتراك</span>
-            <span className="text-lg font-black text-brand-primary">
-              {parseFloat(price.toString()) === 0 ? 'مجاني' : `${price} ج.م`}
+            <span className="text-lg font-black text-brand-primary tabular-money">
+              {formatCurrencyEGP(price, { freeLabel: 'مجاني' })}
             </span>
           </div>
 
@@ -194,8 +196,8 @@ export default function PurchaseModal({
               <div className="p-4 bg-brand-surface/30 border border-[var(--border-color)] rounded-2xl space-y-2">
                 <div className="flex justify-between items-center text-xs text-slate-400">
                   <span>رصيد محفظتك الحالي:</span>
-                  <span className={`font-bold ${isWalletInsufficient ? 'text-rose-500' : 'text-slate-200'}`}>
-                    {walletBalance} ج.م
+                  <span className={`font-bold tabular-money ${isWalletInsufficient ? 'text-rose-500' : 'text-slate-200'}`}>
+                    {formatCurrencyEGP(walletBalance)}
                   </span>
                 </div>
                 {isWalletInsufficient && (

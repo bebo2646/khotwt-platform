@@ -14,7 +14,8 @@ import ExamResults from './student/ExamResults'
 import { formatDurationArabic, formatWatchedTimeArabic } from '../utils/video'
 import { useTaxonomyStore } from '../store/taxonomyStore'
 import { ensureHttps } from '../utils/urls'
-import { toArabicNumerals } from '../utils/formatters'
+import { toArabicNumerals, formatCurrencyEGP } from '../utils/formatters'
+import { useSubmitGuard } from '../hooks/useSubmitGuard'
 
 interface CourseItem {
   id: number
@@ -219,7 +220,7 @@ export default function CourseDetail() {
   const [viewLimitMessage, setViewLimitMessage] = React.useState<string | null>(null)
   const [viewLimitDetails, setViewLimitDetails] = React.useState<any>(null)
   const [rechargeCode, setRechargeCode] = React.useState('')
-  const [redeemingCode, setRedeemingCode] = React.useState(false)
+  const { submitting: redeemingCode, run: runRedeemCode } = useSubmitGuard({ keyPrefix: 'course_redeem' })
   
   const [loading, setLoading] = React.useState(true)
   const [purchasing, setPurchasing] = React.useState(false)
@@ -1147,22 +1148,23 @@ export default function CourseDetail() {
 
   const handleRedeemRechargeCode = async () => {
     if (!rechargeCode.trim()) return
-    setRedeemingCode(true)
-    try {
-      const res = await API.post('/wallet/redeem', { code: rechargeCode })
-      useModalStore.getState().showToast(res.data.message || 'تم شحن الكود بنجاح!', 'success')
-      setRechargeCode('')
-      fetchDetails()
-    } catch (err: any) {
-      const errorMsg = err.response?.data?.message || 'كود غير صالح أو منتهي الصلاحية.'
-      useModalStore.getState().showAlert({
-        title: 'فشل التفعيل',
-        description: errorMsg,
-        type: 'error'
-      })
-    } finally {
-      setRedeemingCode(false)
-    }
+    await runRedeemCode(async (idempotencyKey) => {
+      try {
+        const res = await API.post('/wallet/redeem', { code: rechargeCode }, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        useModalStore.getState().showToast(res.data.message || 'تم شحن الكود بنجاح!', 'success')
+        setRechargeCode('')
+        fetchDetails()
+      } catch (err: any) {
+        const errorMsg = err.response?.data?.message || 'كود غير صالح أو منتهي الصلاحية.'
+        useModalStore.getState().showAlert({
+          title: 'فشل التفعيل',
+          description: errorMsg,
+          type: 'error'
+        })
+      }
+    })
   }
 
   React.useEffect(() => {
@@ -1306,7 +1308,7 @@ export default function CourseDetail() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-8 sm:py-12 space-y-8 sm:space-y-12">
+    <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-4 py-8 sm:py-12 space-y-8 sm:space-y-12 overflow-x-hidden">
       <SEO 
         title={`${course.title} - ${SUBJECTS_TRANSLATION[course.subject] || course.subject} مع ${course.teacher.name}`}
         description={`${course.description || `كورس ومحاضرات مادة ${SUBJECTS_TRANSLATION[course.subject] || course.subject} لطلاب ${useTaxonomyStore.getState().getGradeName(course.grade) || course.grade} مع الأستاذ ${course.teacher.name} على منصة خطوتك التعليمية.`}`}
@@ -1370,21 +1372,21 @@ export default function CourseDetail() {
       />
       
       {/* Visual Breadcrumbs */}
-      <div className="flex items-center gap-3 text-xs text-[var(--text-muted)] font-medium pb-2 select-none" aria-label="Breadcrumb">
+      <div className="flex items-center gap-2.5 sm:gap-3 text-xs text-[var(--text-muted)] font-medium pb-2 select-none w-full max-w-full min-w-0 overflow-hidden" aria-label="Breadcrumb">
         <button
           type="button"
           onClick={() => navigate('/courses')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:border-[var(--primary-color)]/40 transition-all cursor-pointer font-bold shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:border-[var(--primary-color)]/40 transition-all cursor-pointer font-bold shadow-sm shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent-color)]" />
+          <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
           <span>العودة</span>
         </button>
-        <div className="flex items-center gap-2">
-          <Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors">الكورسات</Link>
-          <span>/</span>
-          <span className="text-[var(--text-muted)]">{SUBJECTS_TRANSLATION[course.subject] || course.subject}</span>
-          <span>/</span>
-          <span className="text-[var(--text-color)] font-bold truncate max-w-[200px] sm:max-w-xs">{course.title}</span>
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+          <Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors shrink-0">الكورسات</Link>
+          <span className="shrink-0">/</span>
+          <span className="text-[var(--text-muted)] shrink-0">{SUBJECTS_TRANSLATION[course.subject] || course.subject}</span>
+          <span className="shrink-0">/</span>
+          <span className="text-[var(--text-color)] font-bold truncate min-w-0 flex-1" title={course.title}>{course.title}</span>
         </div>
       </div>
 
@@ -1499,17 +1501,17 @@ export default function CourseDetail() {
 
       
       {/* 1. Two-Column Layout (Right: Info / Left: Sticky Purchase Box) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start text-right" dir="rtl">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start text-right min-w-0 max-w-full" dir="rtl">
         
         {/* RIGHT COLUMN: Course Info & Details (7-8 cols on desktop) */}
-        <div className="lg:col-span-7 xl:col-span-8 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] p-6 sm:p-8 space-y-6 shadow-xl">
+        <div className="lg:col-span-7 xl:col-span-8 min-w-0 max-w-full bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] p-4 sm:p-8 space-y-6 shadow-xl overflow-hidden">
           
           {/* Tabs Selector: عن الكورس / المنتدى / الامتحانات */}
-          <div className="flex items-center gap-8 border-b border-[var(--border-color)] pb-3 text-sm font-bold">
+          <div className="flex items-center gap-5 sm:gap-8 border-b border-[var(--border-color)] pb-3 text-sm font-bold min-w-0 max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveCourseTab('about')}
-              className={`relative pb-2 cursor-pointer transition-colors ${
+              className={`relative pb-2 cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                 activeCourseTab === 'about' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
               }`}
             >
@@ -1521,7 +1523,7 @@ export default function CourseDetail() {
             <button
               type="button"
               onClick={() => setActiveCourseTab('forum')}
-              className={`relative pb-2 cursor-pointer transition-colors ${
+              className={`relative pb-2 cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                 activeCourseTab === 'forum' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
               }`}
             >
@@ -1533,7 +1535,7 @@ export default function CourseDetail() {
             <button
               type="button"
               onClick={() => setActiveCourseTab('exams')}
-              className={`relative pb-2 cursor-pointer transition-colors ${
+              className={`relative pb-2 cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                 activeCourseTab === 'exams' ? 'text-[var(--text-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
               }`}
             >
@@ -1545,13 +1547,13 @@ export default function CourseDetail() {
           </div>
 
           {activeCourseTab === 'about' && (
-            <div className="space-y-6">
+            <div className="space-y-6 min-w-0">
               {/* Title & Description */}
-              <div className="space-y-3">
-                <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-color)] leading-tight">
+              <div className="space-y-3 min-w-0">
+                <h1 className="text-xl sm:text-3xl font-black text-[var(--text-color)] leading-tight min-w-0 break-words">
                   {course.title}
                 </h1>
-                <p className="text-sm sm:text-base text-[var(--text-secondary)] font-light leading-relaxed">
+                <p className="text-sm sm:text-base text-[var(--text-secondary)] font-light leading-relaxed break-words">
                   {course.description || 'كورس تعليمي شامل مصمم ليأخذك خطوة بخطوة من البداية وحتى الإتقان، مع تدريبات ومشاريع عملية مستمرة ومتابعة مباشرة.'}
                 </p>
               </div>
@@ -1615,7 +1617,7 @@ export default function CourseDetail() {
                     {childCourses.map((c) => (
                       <div key={c.id} className="flex items-center justify-between p-2.5 bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] text-xs">
                         <span className="font-bold text-[var(--text-color)]">{c.title}</span>
-                        <span className="text-[var(--accent-color)] font-semibold">{toArabicNumerals(c.final_price || c.price)} جنيه</span>
+                        <span className="text-[var(--accent-color)] font-semibold tabular-money">{formatCurrencyEGP(c.final_price || c.price)}</span>
                       </div>
                     ))}
                   </div>
@@ -1722,13 +1724,13 @@ export default function CourseDetail() {
 
             return (
               <div className="space-y-1">
-                <div className="flex items-baseline gap-3">
-                  <span className="text-3xl font-black text-[var(--accent-color)]">
-                    {toArabicNumerals(numFinalPrice)} جنيه
+                <div className="flex items-baseline flex-wrap gap-3">
+                  <span className="text-3xl font-black text-[var(--accent-color)] tabular-money">
+                    {formatCurrencyEGP(numFinalPrice, { freeLabel: 'مجاني' })}
                   </span>
                   {hasDiscount && (
                     <span className="text-sm font-bold text-[var(--danger-color)] line-through">
-                      بدلًا من {toArabicNumerals(numOriginalPrice)} جنيه
+                      بدلًا من <span className="tabular-money">{formatCurrencyEGP(numOriginalPrice)}</span>
                     </span>
                   )}
                 </div>

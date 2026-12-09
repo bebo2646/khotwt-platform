@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
     'grace_period_days',
     'courses_page_heading',
     'courses_page_description',
+    'platform_commission_percentage',
 ])]
 class PlatformSetting extends Model
 {
@@ -30,5 +31,6 @@ class PlatformSetting extends Model
         'default_max_views' => 'integer',
         'video_threshold_seconds' => 'integer',
         'grace_period_days' => 'integer',
+        'platform_commission_percentage' => 'float',
     ];
 }

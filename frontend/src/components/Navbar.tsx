@@ -5,11 +5,13 @@ import { useThemeStore } from '../store/themeStore'
 import { Sun, Moon, LogOut, Menu, X, Wallet, User as UserIcon, BookOpen, Settings, Bell, Check, CheckCircle, AlertTriangle, AlertCircle, ChevronDown } from 'lucide-react'
 import API from '../services/api'
 import { ensureHttps } from '../utils/urls'
+import { formatCurrencyEGP } from '../utils/formatters'
 import { useNotifications } from '../context/NotificationContext'
 import { NotificationDropdown } from './NotificationDropdown'
 import { UserProfileDropdown } from './UserProfileDropdown'
 import { TEACHER_NAV_ITEMS, STUDENT_NAV_ITEMS, ADMIN_NAV_ITEMS } from './navigation/dashboardNavConfig'
 import { useResponsiveNav } from '../hooks/useResponsiveNav'
+import BrandLogo from './BrandLogo'
 
 const getNotificationType = (title: string, message: string): 'success' | 'warning' | 'error' | 'info' => {
   const text = (title + ' ' + message).toLowerCase()
@@ -124,7 +126,7 @@ export default function Navbar() {
   })
 
   const isLinkActive = (path: string) => {
-    if (path === '/' || path === '/teacher/dashboard' || path === '/student/dashboard' || path === '/admin/dashboard') {
+    if (path === '/' || path === '/teacher' || path === '/teacher/dashboard' || path === '/student/dashboard' || path === '/admin/dashboard') {
       return location.pathname === path
     }
     return location.pathname === path || location.pathname.startsWith(path + '/')
@@ -161,6 +163,7 @@ export default function Navbar() {
           {navLink("/courses", "الكورسات")}
           {navLink("/teachers", "المعلمون")}
           {navLink("/exams", "الامتحانات")}
+          {navLink("/teacher", "للمعلمين")}
         </>
       )
     }
@@ -186,6 +189,7 @@ export default function Navbar() {
           {navLink("/courses", "الكورسات")}
           {navLink("/teachers", "المعلمون")}
           {navLink("/exams", "الامتحانات")}
+          {navLink("/teacher", "للمعلمين")}
         </>
       )
     }
@@ -209,16 +213,8 @@ export default function Navbar() {
             
             {/* Logo Section */}
             <div className="flex items-center shrink-0">
-              <Link to={getHomePath()} className="flex items-center gap-2.5 sm:gap-3 hover:opacity-95 transition-opacity">
-                <img 
-                  src="/logo.png" 
-                  alt="شعار خطوتك" 
-                  className="h-9 w-9 sm:h-[38px] sm:w-[38px] object-contain shrink-0 drop-shadow-[0_0_8px_rgba(109,93,252,0.3)]"
-                />
-                <span className="text-[19px] sm:text-[22px] font-black tracking-tight select-none leading-none flex items-center gap-1.5">
-                  <span className="text-[var(--text-secondary)]">منصة</span>
-                  <span className="text-transparent bg-clip-text bg-gradient-to-l from-[#a99bff] to-[var(--primary-color)]">خطوتك</span>
-                </span>
+              <Link to={getHomePath()} className="flex items-center hover:opacity-95 transition-opacity">
+                <BrandLogo size="md" />
               </Link>
             </div>
 
@@ -277,7 +273,7 @@ export default function Navbar() {
                     {user.role === 'student' && user.wallet && (
                       <div className="flex items-center gap-1.5 px-3 py-1 bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/20 rounded-full text-[var(--accent-color)] text-xs font-bold shadow-sm shrink-0">
                         <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--accent-color)]" />
-                        <span className="whitespace-nowrap">{user.wallet.balance} ج.م</span>
+                        <span className="whitespace-nowrap tabular-money">{formatCurrencyEGP(user.wallet.balance)}</span>
                       </div>
                     )}
                     
@@ -413,17 +409,7 @@ export default function Navbar() {
             <div className="flex flex-col flex-1">
               {/* Header */}
               <div className="flex justify-between items-center mb-6 pb-4 border-b border-[var(--border-color)]">
-                <div className="flex items-center gap-2.5">
-                  <img 
-                    src="/logo.png" 
-                    alt="شعار خطوتك" 
-                    className="h-8 w-8 object-contain shrink-0 drop-shadow-[0_0_8px_rgba(109,93,252,0.3)]" 
-                  />
-                  <span className="text-lg font-black tracking-tight select-none flex items-center gap-1.5">
-                    <span className="text-[var(--text-secondary)]">منصة</span>
-                    <span className="text-transparent bg-clip-text bg-gradient-to-l from-[#a99bff] to-[var(--primary-color)]">خطوتك</span>
-                  </span>
-                </div>
+                <BrandLogo size="sm" />
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
                   className="w-9 h-9 rounded-xl bg-[var(--surface-bg)] hover:bg-[var(--border-color)]/50 border border-[var(--border-color)] text-[var(--text-color)] flex items-center justify-center shrink-0 cursor-pointer transition-all"
@@ -467,7 +453,7 @@ export default function Navbar() {
                   {user.role === 'student' && user.wallet && (
                     <div className="flex justify-between items-center px-4 py-3 bg-brand-primary/5 rounded-xl border border-brand-primary/10">
                       <span className="text-xs text-[var(--text-secondary)]">رصيد المحفظة</span>
-                      <span className="text-sm font-black text-brand-primary">{user.wallet.balance} ج.م</span>
+                      <span className="text-sm font-black text-brand-primary tabular-money">{formatCurrencyEGP(user.wallet.balance)}</span>
                     </div>
                   )}
                   

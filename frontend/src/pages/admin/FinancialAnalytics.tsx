@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import EmptyState from '../../components/EmptyState'
 import { useModalStore } from '../../store/modalStore'
+import { formatCurrencyEGP } from '../../utils/formatters'
 
 interface TransactionItem {
   id: number
@@ -521,6 +522,7 @@ export default function FinancialAnalytics() {
               onChange={(e) => setRange(e.target.value)}
               className="w-full bg-[rgba(255,255,255,0.02)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             >
+              <option value="all">جميع الفترات (الكل)</option>
               <option value="today">اليوم</option>
               <option value="yesterday">أمس</option>
               <option value="last_7_days">آخر 7 أيام</option>
@@ -866,7 +868,7 @@ export default function FinancialAnalytics() {
                       {c.icon}
                     </div>
                     <div className="mt-3">
-                      <span className="text-lg font-black text-slate-100">{(c.val || 0).toLocaleString()} <span className="text-xs font-bold text-slate-450 font-mono">ج.م</span></span>
+                      <span className="text-lg font-black text-slate-100 tabular-money">{formatCurrencyEGP(c.val || 0)}</span>
                       <p className="text-[9px] text-slate-455 mt-1 font-light">{c.desc}</p>
                     </div>
                   </div>
@@ -888,7 +890,7 @@ export default function FinancialAnalytics() {
                       {c.icon}
                     </div>
                     <div className="mt-3">
-                      <span className="text-lg font-black text-slate-100">{(c.val || 0).toLocaleString()} <span className="text-xs font-bold text-slate-450 font-mono">ج.م</span></span>
+                      <span className="text-lg font-black text-slate-100 tabular-money">{formatCurrencyEGP(c.val || 0)}</span>
                       <p className="text-[9px] text-slate-455 mt-1 font-light">{c.desc}</p>
                     </div>
                   </div>

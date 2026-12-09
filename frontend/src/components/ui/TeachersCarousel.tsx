@@ -402,7 +402,7 @@ export default function TeachersCarousel({
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 
                 {/* 1. "اختر الصف الدراسي" Filter Dropdown */}
-                <div className="relative min-w-[180px]">
+                <div className="relative w-full sm:w-auto min-w-0 sm:min-w-[180px]">
                   <select
                     value={selectedGrade}
                     onChange={(e) => setSelectedGrade(e.target.value)}
@@ -434,7 +434,7 @@ export default function TeachersCarousel({
                 </div>
 
                 {/* 2. "اختر الشعبة العلمية" Filter Dropdown */}
-                <div className="relative min-w-[180px]">
+                <div className="relative w-full sm:w-auto min-w-0 sm:min-w-[180px]">
                   <select
                     value={selectedDepartment}
                     onChange={(e) => setSelectedDepartment(e.target.value)}

@@ -25,6 +25,7 @@ import {
 import SEO from '../components/SEO'
 import { useModalStore } from '../store/modalStore'
 import { useTaxonomyStore } from '../store/taxonomyStore'
+import { useSubmitGuard } from '../hooks/useSubmitGuard'
 
 type RegisterFormInputs = {
   name: string
@@ -58,7 +59,7 @@ export default function Register() {
   const loginUser = useAuthStore((state) => state.login)
   const { stages, grades, fetchTaxonomy } = useTaxonomyStore()
   const [apiError, setApiError] = React.useState<string | null>(null)
-  const [submitting, setSubmitting] = React.useState(false)
+  const { submitting, run: runSubmit } = useSubmitGuard({ keyPrefix: 'register' })
   const [showPassword, setShowPassword] = React.useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = React.useState(false)
 
@@ -106,66 +107,67 @@ export default function Register() {
   }, [selectedStage, availableGrades, setValue, getValues])
 
   const onSubmit = async (data: RegisterFormInputs) => {
-    setApiError(null)
-    setSubmitting(true)
-    try {
-      const res = await API.post('/register', {
-        name: data.name,
-        email: data.email,
-        phone: data.phone,
-        parent_phone: data.parent_phone,
-        grade: data.grade,
-        password: data.password,
-        student_type: data.student_type,
-      })
-      const { user: registeredUser, token, session_token, status } = res.data
-      
-      if (status === 'pending') {
-        useModalStore.getState().showToast('تم تسجيل حسابك بنجاح. حسابك قيد المراجعة حالياً.', 'success')
-        navigate('/login', { replace: true })
-        return
-      }
-
-      const configData = await useConfigStore.getState().fetchConfig(true)
-      if (configData && configData.maintenance) {
-        localStorage.setItem('auth_token', token)
-        localStorage.setItem('elm_token', token)
-        if (session_token) {
-          localStorage.setItem('session_token', session_token)
-          localStorage.setItem('elm_session_token', session_token)
+    await runSubmit(async (idempotencyKey) => {
+      setApiError(null)
+      try {
+        const res = await API.post('/register', {
+          name: data.name,
+          email: data.email,
+          phone: data.phone,
+          parent_phone: data.parent_phone,
+          grade: data.grade,
+          password: data.password,
+          student_type: data.student_type,
+        }, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        const { user: registeredUser, token, session_token, approval_status } = res.data
+        
+        if (approval_status === 'pending') {
+          useModalStore.getState().showToast('تم تسجيل حسابك بنجاح. حسابك قيد المراجعة حالياً.', 'success')
+          navigate('/login', { replace: true })
+          return
         }
 
-        try {
-          await API.post('/logout')
-        } catch (logoutErr) {
-          console.error('Logout failed during register maintenance redirect', logoutErr)
+        const configData = await useConfigStore.getState().fetchConfig(true)
+        if (configData && configData.maintenance) {
+          localStorage.setItem('auth_token', token)
+          localStorage.setItem('elm_token', token)
+          if (session_token) {
+            localStorage.setItem('session_token', session_token)
+            localStorage.setItem('elm_session_token', session_token)
+          }
+
+          try {
+            await API.post('/logout')
+          } catch (logoutErr) {
+            console.error('Logout failed during register maintenance redirect', logoutErr)
+          }
+
+          const authStore = useAuthStore.getState()
+          authStore.logout()
+
+          sessionStorage.setItem('maintenance_message', configData.maintenance_message || '')
+          sessionStorage.setItem('maintenance_eta', configData.maintenance_eta || '')
+
+          window.location.href = '/maintenance'
+          return
         }
 
-        const authStore = useAuthStore.getState()
-        authStore.logout()
-
-        sessionStorage.setItem('maintenance_message', configData.maintenance_message || '')
-        sessionStorage.setItem('maintenance_eta', configData.maintenance_eta || '')
-
-        window.location.href = '/maintenance'
-        return
+        loginUser(registeredUser, token, session_token)
+        navigate('/connect-telegram?new_account=true', { replace: true })
+      } catch (err: any) {
+        console.error(err)
+        if (err.response && err.response.data && err.response.data.message) {
+          setApiError(err.response.data.message)
+        } else if (err.response && err.response.data && err.response.data.errors) {
+          const errorMsg = Object.values(err.response.data.errors)[0] as string[]
+          setApiError(errorMsg[0])
+        } else {
+          setApiError('حدث خطأ أثناء إنشاء الحساب. يرجى التأكد من أن البريد الإلكتروني غير مسجل مسبقاً.')
+        }
       }
-
-      loginUser(registeredUser, token, session_token)
-      navigate('/connect-telegram?new_account=true', { replace: true })
-    } catch (err: any) {
-      console.error(err)
-      if (err.response && err.response.data && err.response.data.message) {
-        setApiError(err.response.data.message)
-      } else if (err.response && err.response.data && err.response.data.errors) {
-        const errorMsg = Object.values(err.response.data.errors)[0] as string[]
-        setApiError(errorMsg[0])
-      } else {
-        setApiError('حدث خطأ أثناء إنشاء الحساب. يرجى التأكد من أن البريد الإلكتروني غير مسجل مسبقاً.')
-      }
-    } finally {
-      setSubmitting(false)
-    }
+    })
   }
 
   return (

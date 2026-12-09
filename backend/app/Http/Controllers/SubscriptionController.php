@@ -16,7 +16,9 @@ use App\Models\Notification;
 use App\Models\Unit;
 use App\Models\Lesson;
 use App\Services\BunnySubscriptionService;
+use App\Services\MoneyLedgerService;
 use App\Services\NotificationService;
+use App\Services\TeacherSubscriptionBillingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -259,7 +261,7 @@ class SubscriptionController extends Controller
         ]);
 
         // Create subscription payment log
-        SubscriptionPayment::create([
+        $subPayment = SubscriptionPayment::create([
             'teacher_subscription_id' => $subscription->id,
             'amount' => $grandTotal,
             'payment_status' => 'Paid',
@@ -267,6 +269,18 @@ class SubscriptionController extends Controller
             'payment_date' => Carbon::now(),
             'admin_name' => $request->user()->name,
             'admin_id' => $request->user()->id ?? null,
+        ]);
+
+        MoneyLedgerService::recordEvent([
+            'event_type' => 'subscription_payment',
+            'amount_paid' => (float) $grandTotal,
+            'teacher_id' => $teacher->id,
+            'subscription_payment_id' => $subPayment->id,
+            'payment_method' => 'subscription',
+            'source_table' => 'subscription_payments',
+            'source_id' => $subPayment->id,
+            'description' => $paymentNotes,
+            'occurred_at' => Carbon::now(),
         ]);
 
         // Send Notification
@@ -524,6 +538,20 @@ class SubscriptionController extends Controller
             'admin_name' => $request->user()->name,
             'notes' => $request->notes,
         ]);
+
+        if ($request->payment_status === 'Paid' && (float) $payment->amount > 0) {
+            MoneyLedgerService::recordEvent([
+                'event_type' => 'subscription_payment',
+                'amount_paid' => (float) $payment->amount,
+                'teacher_id' => $teacher->id,
+                'subscription_payment_id' => $payment->id,
+                'payment_method' => 'subscription',
+                'source_table' => 'subscription_payments',
+                'source_id' => $payment->id,
+                'description' => $payment->notes ?: "دفعة اشتراك معلم #{$payment->id}",
+                'occurred_at' => Carbon::now(),
+            ]);
+        }
 
         // Log admin activity
         AdminActivityLog::create([
@@ -1003,97 +1031,149 @@ class SubscriptionController extends Controller
             ]);
         }
 
-        // Real-time synchronization
+        // Real-time synchronization (throttled)
         $this->syncService->syncStorageAndCodes($teacher->id);
         $subscription->refresh();
 
-        // Count students
-        $courseIds = Course::where('teacher_id', $teacher->id)->pluck('id');
-        $studentsCount = Enrollment::whereIn('course_id', $courseIds)->distinct('student_id')->count('student_id');
-        $coursesCount = Course::where('teacher_id', $teacher->id)->count();
-
-        // Expiration warnings
-        $today = Carbon::today();
-        $endDate = Carbon::parse($subscription->end_date);
-        $remainingDays = $today->diffInDays($endDate, false);
-
-        $alerts = [];
-        if ($remainingDays <= 0) {
-            $alerts[] = 'لقد انتهى اشتراكك اليوم! يرجى الترقية أو التجديد فوراً.';
-        } elseif ($remainingDays <= 3) {
-            $alerts[] = "تنبيه: متبقي {$remainingDays} أيام فقط على انتهاء اشتراكك.";
-        } elseif ($remainingDays <= 7) {
-            $alerts[] = "تنبيه: متبقي {$remainingDays} أيام على انتهاء اشتراكك الحالي.";
-        }
-
-        // Add additional alerts for storage
-        if ($subscription->storage_percentage >= 100) {
-            $alerts[] = 'تنبيه: لقد استهلكت كامل مساحة الفيديو المتاحة باشتراكك.';
-        } elseif ($subscription->storage_percentage >= 90) {
-            $alerts[] = 'تنبيه: لقد استهلكت أكثر من 90% من المساحة المتاحة باشتراكك.';
-        }
-
-        // Add low code warnings
-        if ($subscription->remaining_codes !== null && $subscription->remaining_codes < 10) {
-            $alerts[] = 'رصيد أكواد التفعيل الخاص بك شارف على النفاد. Your activation code balance is running low.';
-        }
+        $billingPayload = TeacherSubscriptionBillingService::buildTeacherSubscriptionPayload(
+            $teacher,
+            $subscription,
+            $request->query('cycle')
+        );
 
         $hasPendingRequest = \App\Models\SubscriptionRequest::where('teacher_id', $teacher->id)
             ->where('status', 'Pending')
             ->exists();
 
-        // Calculate earnings for dashboard
-        $earningsPlatformCommission = (float) \App\Models\PlatformEarning::where('teacher_id', $teacher->id)->sum('amount');
-        $earningsTeacherTotal = (float) \App\Models\TeacherEarning::where('teacher_id', $teacher->id)->sum('amount');
-        $earningsToday = (float) \App\Models\TeacherEarning::where('teacher_id', $teacher->id)
-            ->whereDate('created_at', Carbon::today())
-            ->sum('amount');
-        $earningsMonth = (float) \App\Models\TeacherEarning::where('teacher_id', $teacher->id)
-            ->whereYear('created_at', Carbon::now()->year)
-            ->whereMonth('created_at', Carbon::now()->month)
-            ->sum('amount');
+        $activePlans = SubscriptionPlan::where('active', true)
+            ->where('isActive', true)
+            ->orderBy('sort_order', 'asc')
+            ->get()
+            ->map(fn ($p) => TeacherSubscriptionBillingService::serializePlan($p))
+            ->values();
 
-        return response()->json([
+        return response()->json(array_merge($billingPayload, [
             'subscription' => [
                 'id' => $subscription->id,
-                'plan' => $subscription->plan,
-                'start_date' => $subscription->start_date->toDateString(),
-                'end_date' => $subscription->end_date->toDateString(),
-                'status' => $subscription->status,
-                'billing_cycle' => $subscription->billing_cycle,
-                'billing_period' => $subscription->billing_period,
-                'final_price' => $subscription->final_price,
-                'discount_percentage' => $subscription->discount_percentage,
-                'discount_amount' => $subscription->discount_amount,
+                'plan' => $billingPayload['plan'],
+                'start_date' => $billingPayload['period_start'],
+                'end_date' => $billingPayload['period_end'],
+                'status' => $billingPayload['status'],
+                'billing_cycle' => $billingPayload['cycle'],
+                'billing_period' => $billingPayload['cycle'],
+                'final_price' => $billingPayload['total_amount'],
+                'discount_percentage' => $billingPayload['plan']['annual_discount_percent'],
+                'discount_amount' => $billingPayload['plan']['annual_savings'],
                 'used_storage_bytes' => $subscription->used_storage_bytes,
-                'used_storage_gb' => $subscription->used_storage_gb,
-                'used_codes' => $subscription->used_codes,
-                'extra_storage_gb' => $subscription->extra_storage_gb,
-                'extra_codes' => $subscription->extra_codes,
-                'total_storage_gb' => $subscription->total_storage_gb,
-                'total_codes' => $subscription->total_codes,
-                'remaining_storage_gb' => $subscription->remaining_storage_gb,
-                'remaining_codes' => $subscription->remaining_codes,
-                'storage_percentage' => $subscription->storage_percentage,
-                'remaining_days' => max(0, $remainingDays),
-                'students_count' => $studentsCount,
-                'courses_count' => $coursesCount,
+                'used_storage_gb' => $billingPayload['usage']['storage_gb_used'],
+                'used_codes' => $billingPayload['active_students'],
+                'total_storage_gb' => $billingPayload['usage']['storage_gb_limit'],
+                'total_codes' => $billingPayload['plan']['student_cap'],
+                'remaining_storage_gb' => max(0, round($billingPayload['usage']['storage_gb_limit'] - $billingPayload['usage']['storage_gb_used'], 2)),
+                'remaining_codes' => max(0, $billingPayload['plan']['student_cap'] - $billingPayload['active_students']),
+                'storage_percentage' => $billingPayload['usage']['storage_percent'],
+                'remaining_days' => $billingPayload['remaining_days'],
+                'students_count' => $billingPayload['active_students'],
+                'courses_count' => count($billingPayload['breakdown']),
             ],
             'addons' => $subscription->addons()->orderBy('created_at', 'desc')->get(),
-            'plans' => SubscriptionPlan::where('isActive', true)->orderBy('sort_order', 'asc')->get(),
+            'plans' => $activePlans,
             'settings' => $this->getSettings(),
-            'alerts' => $alerts,
+            'alerts' => $billingPayload['warnings'],
             'has_pending_request' => $hasPendingRequest,
             'activation_code_packages' => \App\Models\ActivationCodePackage::where('active', true)->orderBy('sort_order', 'asc')->get(),
             'storage_packages' => \App\Models\StoragePackage::where('active', true)->orderBy('sort_order', 'asc')->get(),
-            'earnings' => [
-                'platform_commission' => $earningsPlatformCommission,
-                'teacher_earnings' => $earningsTeacherTotal,
-                'today_earnings' => $earningsToday,
-                'monthly_earnings' => $earningsMonth,
-                'lifetime_earnings' => $earningsTeacherTotal,
-            ]
+        ]));
+    }
+
+    /**
+     * POST /api/teacher/subscription/pay
+     * Requires Idempotency-Key. Creates (or returns existing) Pending invoice awaiting admin confirmation.
+     * Never marks Paid automatically and never deducts any balance.
+     */
+    public function payTeacherSubscriptionSelf(Request $request)
+    {
+        $teacher = $request->user();
+        if (!$teacher->isTeacher()) {
+            return response()->json(['message' => 'غير مصرح للوصول لغير المعلمين'], 403);
+        }
+
+        $idempotencyKey = trim((string) ($request->header('Idempotency-Key') ?: $request->input('idempotency_key', '')));
+        if ($idempotencyKey === '') {
+            return response()->json([
+                'message' => 'مفتاح منع التكرار (Idempotency-Key) مطلوب لإتمام الطلب.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'cycle' => 'nullable|string|in:monthly,annual',
+            'kind' => 'nullable|string|in:subscription,overage,renewal',
+            'notes' => 'nullable|string|max:500',
         ]);
+
+        $subscription = TeacherSubscription::where('teacher_id', $teacher->id)->with('plan')->first();
+        if (!$subscription) {
+            $plan = SubscriptionPlan::where('active', true)->orderBy('sort_order')->firstOrFail();
+            $subscription = TeacherSubscription::create([
+                'teacher_id' => $teacher->id,
+                'plan_id' => $plan->id,
+                'billing_period' => $validated['cycle'] ?? 'monthly',
+                'billing_cycle' => $validated['cycle'] ?? 'monthly',
+                'discount_percentage' => 0,
+                'discount_amount' => 0,
+                'final_price' => $plan->price,
+                'start_date' => Carbon::today()->toDateString(),
+                'end_date' => Carbon::today()->addDays(30)->toDateString(),
+                'status' => 'Active',
+                'used_storage_bytes' => 0,
+                'used_codes' => 0,
+                'video_gb_used' => 0,
+            ]);
+            $subscription->load('plan');
+        }
+
+        $cycle = $validated['cycle'] ?? ($subscription->billing_cycle === 'annual' ? 'annual' : 'monthly');
+        $kind = $validated['kind'] ?? 'subscription';
+
+        $result = TeacherSubscriptionBillingService::createPendingPaymentInvoice(
+            $teacher,
+            $subscription,
+            $idempotencyKey,
+            $cycle,
+            $kind,
+            $validated['notes'] ?? null
+        );
+
+        $invoice = $result['invoice'];
+        $reused = $result['reused'];
+
+        return response()->json([
+            'message' => $reused
+                ? 'تم العثور على طلب فاتورة قائم لنفس الفترة بانتظار تأكيد الإدارة.'
+                : 'تم إنشاء فاتورة السداد بنجاح (قيد المراجعة بانتظار تأكيد الإدارة).',
+            'reused' => $reused,
+            'invoice' => [
+                'id' => $invoice->id,
+                'period' => $invoice->period,
+                'period_start' => $invoice->period_start->toDateString(),
+                'period_end' => $invoice->period_end->toDateString(),
+                'kind' => $invoice->kind,
+                'cycle' => $invoice->cycle,
+                'status' => $invoice->status,
+                'base_amount_piasters' => (int) $invoice->base_amount_piasters,
+                'overage_amount_piasters' => (int) $invoice->overage_amount_piasters,
+                'total_amount_piasters' => (int) $invoice->total_amount_piasters,
+                'paid_amount_piasters' => (int) $invoice->paid_amount_piasters,
+                'due_amount_piasters' => (int) $invoice->due_amount_piasters,
+                'total_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $invoice->total_amount_piasters),
+                'total_amount_formatted' => TeacherSubscriptionBillingService::formatPiasters((int) $invoice->total_amount_piasters),
+                'due_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $invoice->due_amount_piasters),
+                'due_amount_formatted' => TeacherSubscriptionBillingService::formatPiasters((int) $invoice->due_amount_piasters),
+                'idempotency_key' => $invoice->idempotency_key,
+                'notes' => $invoice->notes,
+                'created_at' => $invoice->created_at?->toDateTimeString(),
+            ],
+        ], $reused ? 200 : 201);
     }
 
     /**
@@ -1387,19 +1467,28 @@ class SubscriptionController extends Controller
             'description' => 'nullable|string',
             'price' => 'required|numeric|min:0',
             'currency' => 'nullable|string|max:10',
-            'duration_in_days' => 'required|integer|min:1',
+            'duration_in_days' => 'nullable|integer|min:1',
             'max_courses' => 'nullable|integer|min:0',
-            'max_storage_gb' => 'required|numeric|min:0',
-            'included_codes' => 'required|integer|min:0',
-            'featured' => 'required|boolean',
-            'active' => 'required|boolean',
-            'sort_order' => 'required|integer',
+            'student_cap' => 'nullable|integer|min:1',
+            'included_codes' => 'nullable|integer|min:1',
+            'extra_student_price' => 'nullable|numeric|min:0',
+            'extra_student_price_piasters' => 'nullable|integer|min:0',
+            'annual_discount_percent' => 'nullable|integer|between:0,100',
+            'video_gb_limit' => 'nullable|numeric|min:0',
+            'storage_gb_limit' => 'nullable|numeric|min:0',
+            'max_storage_gb' => 'nullable|numeric|min:0',
+            'features' => 'nullable|array',
+            'features.*' => 'nullable|string|max:500',
+            'is_recommended' => 'nullable|boolean',
+            'featured' => 'nullable|boolean',
+            'active' => 'nullable|boolean',
+            'sort_order' => 'nullable|integer|min:0',
             'badge_text' => 'nullable|string|max:255',
             'color_theme' => 'nullable|string|max:255',
-            'durationType' => 'required|string|in:monthly,quarterly,semi_annual,yearly',
-            'discountPercentage' => 'required|numeric|between:0,100',
-            'finalPrice' => 'required|numeric|min:0',
-            'isActive' => 'required|boolean',
+            'durationType' => 'nullable|string|in:monthly,quarterly,semi_annual,yearly',
+            'discountPercentage' => 'nullable|numeric|between:0,100',
+            'finalPrice' => 'nullable|numeric|min:0',
+            'isActive' => 'nullable|boolean',
             'billing_options' => 'nullable|array',
             'most_popular' => 'nullable|boolean',
             'recommended' => 'nullable|boolean',
@@ -1411,27 +1500,58 @@ class SubscriptionController extends Controller
         ]);
 
         $data = $request->all();
+        $studentCap = (int) ($data['student_cap'] ?? $data['included_codes'] ?? $data['max_codes_limit'] ?? 0);
+        if ($studentCap < 1) {
+            return response()->json(['message' => 'الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
+        }
+
         if (empty($data['slug'])) {
-            $data['slug'] = \Illuminate\Support\Str::slug($data['name']);
+            $data['slug'] = \Illuminate\Support\Str::slug($data['name']) ?: ('plan-' . time());
         }
         if (empty($data['currency'])) {
             $data['currency'] = 'EGP';
         }
 
-        // Auto-calculate finalPrice
-        $data['finalPrice'] = $data['price'] - ($data['price'] * ($data['discountPercentage'] / 100));
-        if ($data['finalPrice'] < 0) {
-            $data['finalPrice'] = 0;
-        }
+        $monthlyPrice = round((float) $data['price'], 2);
+        $annualDiscount = (int) ($data['annual_discount_percent'] ?? $data['discountPercentage'] ?? 0);
+        $extraStudentPiasters = isset($data['extra_student_price_piasters'])
+            ? (int) $data['extra_student_price_piasters']
+            : (int) round(((float) ($data['extra_student_price'] ?? 0)) * 100);
+        $storageGb = (float) ($data['storage_gb_limit'] ?? $data['max_storage_gb'] ?? 0);
+        $videoGb = (float) ($data['video_gb_limit'] ?? $storageGb);
+        $isActive = (bool) ($data['active'] ?? $data['isActive'] ?? true);
+        $isRecommended = (bool) ($data['is_recommended'] ?? $data['recommended'] ?? false);
+        $features = isset($data['features']) && is_array($data['features'])
+            ? array_values(array_filter(array_map(fn ($f) => trim((string) $f), $data['features']), fn ($f) => $f !== ''))
+            : [];
 
-        // Keep legacy fields populated just in case of raw queries
-        $data['price_egp'] = $data['finalPrice'];
-        $data['video_storage_gb'] = $data['max_storage_gb'];
-        $data['student_codes'] = $data['included_codes'];
+        $data['price'] = $monthlyPrice;
+        $data['price_egp'] = $monthlyPrice;
+        $data['finalPrice'] = $monthlyPrice;
+        $data['duration_in_days'] = (int) ($data['duration_in_days'] ?? 30);
         $data['duration_days'] = $data['duration_in_days'];
+        $data['durationType'] = $data['durationType'] ?? 'monthly';
+        $data['discountPercentage'] = (float) ($data['discountPercentage'] ?? 0);
+        $data['student_cap'] = $studentCap;
+        $data['included_codes'] = $studentCap;
+        $data['student_codes'] = $studentCap;
+        $data['max_codes_limit'] = $studentCap;
+        $data['extra_student_price_piasters'] = $extraStudentPiasters;
+        $data['annual_discount_percent'] = $annualDiscount;
+        $data['video_gb_limit'] = $videoGb;
+        $data['storage_gb_limit'] = $storageGb;
+        $data['max_storage_gb'] = $storageGb;
+        $data['video_storage_gb'] = $storageGb;
+        $data['default_storage_gb'] = $storageGb;
+        $data['features'] = $features;
+        $data['is_recommended'] = $isRecommended;
+        $data['recommended'] = $isRecommended;
+        $data['featured'] = (bool) ($data['featured'] ?? $isRecommended);
         $data['is_popular'] = $data['featured'];
-        $data['is_trial'] = ($data['slug'] === 'starter' || $data['slug'] === 'free' || $data['price'] == 0);
-        $data['active'] = $data['isActive'];
+        $data['active'] = $isActive;
+        $data['isActive'] = $isActive;
+        $data['sort_order'] = (int) ($data['sort_order'] ?? 0);
+        $data['is_trial'] = ($data['slug'] === 'starter' || $data['slug'] === 'free' || $monthlyPrice == 0);
 
         $plan = SubscriptionPlan::create($data);
 
@@ -1440,8 +1560,8 @@ class SubscriptionController extends Controller
 
         return response()->json([
             'message' => 'تم إنشاء خطة الاشتراك بنجاح',
-            'plan' => $plan
-        ]);
+            'plan' => TeacherSubscriptionBillingService::serializePlan($plan),
+        ], 201);
     }
 
     /**
@@ -1459,19 +1579,28 @@ class SubscriptionController extends Controller
             'description' => 'nullable|string',
             'price' => 'required|numeric|min:0',
             'currency' => 'nullable|string|max:10',
-            'duration_in_days' => 'required|integer|min:1',
+            'duration_in_days' => 'nullable|integer|min:1',
             'max_courses' => 'nullable|integer|min:0',
-            'max_storage_gb' => 'required|numeric|min:0',
-            'included_codes' => 'required|integer|min:0',
-            'featured' => 'required|boolean',
-            'active' => 'required|boolean',
-            'sort_order' => 'required|integer',
+            'student_cap' => 'nullable|integer|min:1',
+            'included_codes' => 'nullable|integer|min:1',
+            'extra_student_price' => 'nullable|numeric|min:0',
+            'extra_student_price_piasters' => 'nullable|integer|min:0',
+            'annual_discount_percent' => 'nullable|integer|between:0,100',
+            'video_gb_limit' => 'nullable|numeric|min:0',
+            'storage_gb_limit' => 'nullable|numeric|min:0',
+            'max_storage_gb' => 'nullable|numeric|min:0',
+            'features' => 'nullable|array',
+            'features.*' => 'nullable|string|max:500',
+            'is_recommended' => 'nullable|boolean',
+            'featured' => 'nullable|boolean',
+            'active' => 'nullable|boolean',
+            'sort_order' => 'nullable|integer|min:0',
             'badge_text' => 'nullable|string|max:255',
             'color_theme' => 'nullable|string|max:255',
-            'durationType' => 'required|string|in:monthly,quarterly,semi_annual,yearly',
-            'discountPercentage' => 'required|numeric|between:0,100',
-            'finalPrice' => 'required|numeric|min:0',
-            'isActive' => 'required|boolean',
+            'durationType' => 'nullable|string|in:monthly,quarterly,semi_annual,yearly',
+            'discountPercentage' => 'nullable|numeric|between:0,100',
+            'finalPrice' => 'nullable|numeric|min:0',
+            'isActive' => 'nullable|boolean',
             'billing_options' => 'nullable|array',
             'most_popular' => 'nullable|boolean',
             'recommended' => 'nullable|boolean',
@@ -1486,31 +1615,65 @@ class SubscriptionController extends Controller
         $oldValues = $plan->toArray();
 
         $data = $request->all();
+        $studentCap = (int) ($data['student_cap'] ?? $data['included_codes'] ?? $plan->student_cap ?? $plan->included_codes ?? 0);
+        if ($studentCap < 1) {
+            return response()->json(['message' => 'الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
+        }
+
         if (empty($data['slug'])) {
-            $data['slug'] = \Illuminate\Support\Str::slug($data['name']);
+            $data['slug'] = \Illuminate\Support\Str::slug($data['name']) ?: $plan->slug;
         }
 
-        // Auto-calculate finalPrice
-        $data['finalPrice'] = $data['price'] - ($data['price'] * ($data['discountPercentage'] / 100));
-        if ($data['finalPrice'] < 0) {
-            $data['finalPrice'] = 0;
-        }
+        $monthlyPrice = round((float) $data['price'], 2);
+        $annualDiscount = array_key_exists('annual_discount_percent', $data)
+            ? (int) $data['annual_discount_percent']
+            : (int) ($plan->annual_discount_percent ?? 0);
+        $extraStudentPiasters = array_key_exists('extra_student_price_piasters', $data)
+            ? (int) $data['extra_student_price_piasters']
+            : (array_key_exists('extra_student_price', $data)
+                ? (int) round(((float) $data['extra_student_price']) * 100)
+                : (int) ($plan->extra_student_price_piasters ?? 0));
+        $storageGb = (float) ($data['storage_gb_limit'] ?? $data['max_storage_gb'] ?? $plan->storage_gb_limit ?? $plan->max_storage_gb ?? 0);
+        $videoGb = (float) ($data['video_gb_limit'] ?? $plan->video_gb_limit ?? $storageGb);
+        $isActive = array_key_exists('active', $data)
+            ? (bool) $data['active']
+            : (array_key_exists('isActive', $data) ? (bool) $data['isActive'] : (bool) $plan->active);
+        $isRecommended = array_key_exists('is_recommended', $data)
+            ? (bool) $data['is_recommended']
+            : (array_key_exists('recommended', $data) ? (bool) $data['recommended'] : (bool) $plan->is_recommended);
+        $features = array_key_exists('features', $data) && is_array($data['features'])
+            ? array_values(array_filter(array_map(fn ($f) => trim((string) $f), $data['features']), fn ($f) => $f !== ''))
+            : ($plan->features ?? []);
 
-        // Keep legacy fields populated just in case of raw queries
-        $data['price_egp'] = $data['finalPrice'];
-        $data['video_storage_gb'] = $data['max_storage_gb'];
-        $data['student_codes'] = $data['included_codes'];
+        $data['price'] = $monthlyPrice;
+        $data['price_egp'] = $monthlyPrice;
+        $data['finalPrice'] = $monthlyPrice;
+        $data['duration_in_days'] = (int) ($data['duration_in_days'] ?? $plan->duration_in_days ?? 30);
         $data['duration_days'] = $data['duration_in_days'];
-        $data['is_popular'] = $data['featured'];
-        $data['is_trial'] = ($data['slug'] === 'starter' || $data['slug'] === 'free' || $data['price'] == 0);
-        $data['active'] = $data['isActive'];
+        $data['student_cap'] = $studentCap;
+        $data['included_codes'] = $studentCap;
+        $data['student_codes'] = $studentCap;
+        $data['max_codes_limit'] = $studentCap;
+        $data['extra_student_price_piasters'] = $extraStudentPiasters;
+        $data['annual_discount_percent'] = $annualDiscount;
+        $data['video_gb_limit'] = $videoGb;
+        $data['storage_gb_limit'] = $storageGb;
+        $data['max_storage_gb'] = $storageGb;
+        $data['video_storage_gb'] = $storageGb;
+        $data['default_storage_gb'] = $storageGb;
+        $data['features'] = $features;
+        $data['is_recommended'] = $isRecommended;
+        $data['recommended'] = $isRecommended;
+        $data['active'] = $isActive;
+        $data['isActive'] = $isActive;
+        $data['sort_order'] = (int) ($data['sort_order'] ?? $plan->sort_order ?? 0);
 
         // Price History Check
-        if ((float)$plan->price !== (float)$data['price']) {
+        if ((float) $plan->price !== $monthlyPrice) {
             \App\Models\SubscriptionPlanPriceHistory::create([
                 'plan_id' => $plan->id,
                 'old_price' => $plan->price,
-                'new_price' => $data['price'],
+                'new_price' => $monthlyPrice,
                 'changed_by' => $request->user()->id,
             ]);
         }
@@ -1523,7 +1686,7 @@ class SubscriptionController extends Controller
 
         return response()->json([
             'message' => 'تم تحديث خطة الاشتراك بنجاح',
-            'plan' => $plan
+            'plan' => TeacherSubscriptionBillingService::serializePlan($plan),
         ]);
     }
 
@@ -1594,44 +1757,42 @@ class SubscriptionController extends Controller
             if (!$plan) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Plan not found',
+                    'message' => 'الباقة غير موجودة',
                     'plan_id' => $id
                 ], 404);
             }
 
-            \Log::info('STARTING DELETE');
-            \DB::beginTransaction();
+            // Never delete a plan that teachers are subscribed to: deactivate it instead
+            $subscribedCount = TeacherSubscription::where('plan_id', $id)->count();
+            if ($subscribedCount > 0) {
+                $oldValues = $plan->toArray();
+                $plan->active = false;
+                $plan->isActive = false;
+                $plan->save();
 
-            \Log::info('DELETING RELATIONS');
+                $this->logPlanAudit($plan->id, $request->user()->id, 'deactivate_instead_of_delete', $oldValues, $plan->toArray());
 
-            // Clean dependencies on subscription_requests table manually
-            \DB::table('subscription_requests')->where('requested_plan_id', $id)->update(['requested_plan_id' => null]);
+                \App\Models\AdminActivityLog::create([
+                    'admin_name' => $request->user()->name,
+                    'action_type' => "تعطيل الباقة {$plan->name} بدلاً من حذفها لوجود {$subscribedCount} معلم مشترك بها",
+                    'ip_address' => $request->ip(),
+                ]);
 
-            // Reassign any remaining subscriptions referencing this plan to avoid foreign key restriction
-            $starter = SubscriptionPlan::where('name', 'Starter')->where('id', '!=', $id)->first();
-            $fallbackPlan = $starter ?: SubscriptionPlan::where('id', '!=', $id)->first();
-            
-            if ($fallbackPlan) {
-                TeacherSubscription::where('plan_id', $id)->update(['plan_id' => $fallbackPlan->id]);
-            } else {
-                TeacherSubscription::where('plan_id', $id)->delete();
+                return response()->json([
+                    'success' => true,
+                    'deactivated' => true,
+                    'subscribers_count' => $subscribedCount,
+                    'plan' => TeacherSubscriptionBillingService::serializePlan($plan),
+                    'message' => "لا يمكن حذف هذه الباقة لوجود {$subscribedCount} معلم مشترك بها — تم تعطيلها بدلاً من حذفها.",
+                ], 200);
             }
 
-            // Also delete history/audit logs manually to ensure integrity on all DB engines
+            \DB::beginTransaction();
+            \DB::table('subscription_requests')->where('requested_plan_id', $id)->update(['requested_plan_id' => null]);
             \DB::table('subscription_plan_price_history')->where('plan_id', $id)->delete();
             \DB::table('subscription_plan_audit_logs')->where('plan_id', $id)->delete();
-
-            \Log::info('DELETING PLAN');
-            $oldValues = $plan->toArray();
             $plan->delete();
 
-            // Verify deletion immediately
-            $exists = SubscriptionPlan::find($id);
-            \Log::info('AFTER DELETE', [
-                'exists' => $exists
-            ]);
-
-            // Write to AdminActivityLog instead of SubscriptionPlanAuditLog to avoid Foreign Key constraint violation
             \App\Models\AdminActivityLog::create([
                 'admin_name' => $request->user()->name,
                 'action_type' => "حذف خطة الاشتراك: {$plan->name} (ID: {$id})",
@@ -1640,12 +1801,10 @@ class SubscriptionController extends Controller
 
             \DB::commit();
 
-            \Log::info('DELETE SUCCESS');
-
             return response()->json([
                 'success' => true,
                 'deleted_id' => $id,
-                'message' => 'تم حذف الباقة بنجاح'
+                'message' => 'تم حذف الباقة بنجاح',
             ], 200);
         } catch (\Exception $e) {
             \DB::rollBack();
@@ -1934,22 +2093,40 @@ class SubscriptionController extends Controller
      */
     public function listPlansAdmin(Request $request)
     {
+        $subCounts = TeacherSubscription::selectRaw('plan_id, COUNT(*) as cnt')
+            ->groupBy('plan_id')
+            ->pluck('cnt', 'plan_id');
+
+        $plans = SubscriptionPlan::orderBy('sort_order', 'asc')
+            ->get()
+            ->map(function (SubscriptionPlan $plan) use ($subCounts) {
+                $serialized = TeacherSubscriptionBillingService::serializePlan($plan);
+                $serialized['subscribers_count'] = (int) ($subCounts->get($plan->id) ?? 0);
+                return array_merge($plan->toArray(), $serialized);
+            })
+            ->values();
+
         return response()->json([
-            'plans' => SubscriptionPlan::orderBy('sort_order', 'asc')->get(),
-            'settings' => $this->getSettings()
+            'plans' => $plans,
+            'settings' => $this->getSettings(),
         ]);
     }
 
     /**
-     * List all active subscription plans (Public/Teachers).
+     * List all active subscription plans (Public — no login required).
      */
     public function listPlansPublic(Request $request)
     {
+        $plans = SubscriptionPlan::where('active', true)
+            ->where('isActive', true)
+            ->orderBy('sort_order', 'asc')
+            ->get()
+            ->map(fn (SubscriptionPlan $plan) => TeacherSubscriptionBillingService::serializePlan($plan))
+            ->values();
+
         return response()->json([
-            'plans' => SubscriptionPlan::where('isActive', true)
-                ->orderBy('sort_order', 'asc')
-                ->get(),
-            'settings' => $this->getSettings()
+            'plans' => $plans,
+            'settings' => $this->getSettings(),
         ]);
     }
 

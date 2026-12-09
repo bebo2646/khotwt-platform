@@ -294,25 +294,25 @@ class TelegramTeacherApplicationService
             // 1. Create or update user
             $user = User::where('email', $app->email)->orWhere('phone', $app->phone)->first();
             if (!$user) {
-                $user = User::create([
+                $user = new User([
                     'name' => $app->name,
                     'email' => $app->email,
                     'phone' => $app->phone,
                     'role' => 'teacher',
-                    'status' => 'active',
                     'must_change_password' => true,
                     'teaching_mode' => 'both',
                     'subject' => $app->subject,
                     'grades' => is_array($app->grades) ? $app->grades : [$app->grades],
                     'password' => Hash::make(bin2hex(random_bytes(16))),
                 ]);
+                UserApprovalService::setApprovalStatus($user, 'approved');
             } else {
-                $user->update([
+                $user->fill([
                     'role' => 'teacher',
-                    'status' => 'active',
                     'must_change_password' => true,
                     'subject' => $app->subject,
                 ]);
+                UserApprovalService::setApprovalStatus($user, 'approved');
             }
 
             // 2. Generate secure single-use password setup link

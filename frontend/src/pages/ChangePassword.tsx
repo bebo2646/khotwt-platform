@@ -45,7 +45,7 @@ export default function ChangePassword() {
       // Redirect based on role
       setTimeout(() => {
         if (user?.role === 'teacher') {
-          navigate('/teacher', { replace: true })
+          navigate('/teacher/dashboard', { replace: true })
         } else if (user?.role === 'admin') {
           navigate('/admin', { replace: true })
         } else {

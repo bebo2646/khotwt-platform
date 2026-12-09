@@ -173,7 +173,7 @@ export default function TeacherProfile() {
   const totalLectures = courses.reduce((acc, c) => acc + (c.lessons_count || 12), 0)
 
   return (
-    <div className="w-full text-right py-8" dir="rtl">
+    <div className="w-full max-w-full overflow-x-hidden text-right py-8" dir="rtl">
       <SEO 
         title={`${teacherDisplayName} | معلمو المنصة`}
         description={`${teacherDisplayName} على منصة خطوتك التعليمية. ${teacher.bio || ''} تصفح الكورسات والمحاضرات واشترك مباشرة.`}
@@ -235,8 +235,8 @@ export default function TeacherProfile() {
               </div>
 
               {/* Name */}
-              <div className="flex items-center justify-center md:justify-start gap-2.5">
-                <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
+              <div className="flex items-center justify-center md:justify-start gap-2.5 min-w-0">
+                <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight min-w-0 break-words">
                   {teacherDisplayName}
                 </h1>
                 <ShieldCheck className="w-6 h-6 text-[#40c9ff] shrink-0" />

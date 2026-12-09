@@ -1,97 +1,123 @@
 import React from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Clock, ArrowLeft, MessageCircle, Mail, Phone } from 'lucide-react'
 import SEO from '../components/SEO'
-import { useNavigate } from 'react-router-dom'
-import { Clock, ArrowLeft } from 'lucide-react'
+import BrandLogo from '../components/BrandLogo'
+
+const SUPPORT_WHATSAPP_NUMBER = '201009469745'
+const SUPPORT_EMAIL = 'btaha7760@gmail.com'
+const SUPPORT_PHONE_DISPLAY = '+20 100 946 9745'
 
 export default function PendingApproval() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const isTeacher = searchParams.get('role') === 'teacher'
+
+  const whatsappText = encodeURIComponent(
+    isTeacher
+      ? 'مرحباً، قمت بتسجيل حساب معلم جديد على منصة خطوتك وحسابي قيد المراجعة. أرجو المساعدة.'
+      : 'مرحباً، حسابي على منصة خطوتك قيد المراجعة وأرجو الاستفسار عن حالة التفعيل.'
+  )
+  const whatsappUrl = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${whatsappText}`
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-slate-950 text-slate-100 relative overflow-hidden font-sans select-none antialiased">
-      <SEO 
-        title="الحساب قيد المراجعة" 
-        description="تم استلام طلب إنشاء حسابك وهو قيد المراجعة حالياً. سيتم تفعيله خلال 24 ساعة." 
-        noindex={true} 
+    <div
+      className="min-h-screen w-full max-w-full overflow-x-hidden flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] relative font-sans px-4 py-10 text-right"
+      dir="rtl"
+    >
+      <SEO
+        title="الحساب قيد المراجعة | منصة خطوتك"
+        description="حسابك قيد المراجعة، وسيتم تفعيله بعد موافقة الإدارة."
+        noindex={true}
       />
 
-      {/* Floating Glowing Orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-600/10 rounded-full blur-[120px] pointer-events-none animate-pulse duration-[8000ms]"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#5B5CEB]/10 rounded-full blur-[120px] pointer-events-none animate-pulse duration-[6000ms]"></div>
+      {/* Ambient Glow */}
+      <div
+        className="pointer-events-none fixed -top-24 -right-24 w-96 h-96 bg-[var(--primary-color)]/15 rounded-full blur-[120px]"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none fixed -bottom-24 -left-24 w-96 h-96 bg-[var(--accent-color)]/10 rounded-full blur-[120px]"
+        aria-hidden="true"
+      />
 
-      {/* Glassmorphic Container with entrance animation */}
-      <div className="relative z-10 w-full max-w-lg mx-4 animate-fade-in-up">
-        <div className="backdrop-blur-2xl bg-white/90 border border-white/40 rounded-[32px] p-8 md:p-10 shadow-[0_30px_70px_rgba(0,0,0,0.35)] flex flex-col items-center text-center space-y-8">
-          
-          {/* Logo & Platform Name */}
-          <div className="flex flex-col items-center space-y-3">
-            <div className="relative group">
-              <div className="absolute -inset-1.5 bg-gradient-to-r from-indigo-400 to-[#5B5CEB] rounded-full blur opacity-25 group-hover:opacity-50 transition duration-1000"></div>
-              <img 
-                src="/logo.png" 
-                alt="خطوتك التعليمية" 
-                className="relative h-20 w-20 object-contain drop-shadow-[0_4px_10px_rgba(91,92,235,0.15)]" 
-              />
-            </div>
-            <h2 className="text-base font-black tracking-wide text-[#5B5CEB]">خطوتك التعليمية</h2>
+      <div className="relative z-10 w-full max-w-lg">
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-6 sm:p-9 shadow-2xl flex flex-col items-center text-center space-y-6">
+          {/* Shared Brand Logo */}
+          <BrandLogo size="lg" />
+
+          {/* Status Icon */}
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shadow-inner">
+            <Clock className="w-8 h-8" />
           </div>
 
-          {/* Indeterminate Loader bar with glowing effect */}
-          <div className="w-full">
-            <div className="h-2 w-full bg-slate-200/50 rounded-full overflow-hidden relative shadow-inner">
-              <div className="h-full bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 shadow-[0_0_8px_#fbbf24] w-2/5 rounded-full absolute animate-[loading-bar_2.5s_infinite_ease-in-out]"></div>
-            </div>
-          </div>
-
-          {/* Main Title & Description */}
-          <div className="space-y-4 text-center mt-2 w-full" dir="rtl">
-            <h1 className="text-[24px] md:text-[28px] font-bold text-slate-800 flex items-center justify-center gap-2.5">
-              <Clock className="h-7 w-7 text-amber-500 animate-bounce" />
-              <span className="text-[#5B5CEB] font-extrabold leading-none">الحساب قيد المراجعة</span>
+          {/* Main Heading & Required Message */}
+          <div className="space-y-3 w-full">
+            <h1 className="text-xl sm:text-2xl font-black text-[var(--text-color)]">
+              الحساب قيد المراجعة
             </h1>
-            <div className="bg-slate-50 border border-slate-100 rounded-2xl p-6 text-center space-y-3 shadow-sm">
-              <p className="text-slate-850 font-black text-sm md:text-base leading-relaxed">
-                تم استلام طلب إنشاء الحساب.
+
+            <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-5 space-y-2.5">
+              <p className="text-sm sm:text-base font-black text-[var(--text-color)] leading-relaxed">
+                حسابك قيد المراجعة، وسيتم تفعيله بعد موافقة الإدارة.
               </p>
-              <p className="text-slate-700 font-bold text-xs md:text-sm">
-                جار مراجعة بياناتك.
-              </p>
-              <p className="text-[#5B5CEB] font-black text-xs md:text-sm">
-                سيتم الرد خلال 24 ساعة.
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                {isTeacher
+                  ? 'فور موافقة الإدارة على طلبك، يمكنك تسجيل الدخول واختيار الباقة المناسبة لبدء التدريس على منصة خطوتك.'
+                  : 'تم استلام بياناتك وجارٍ مراجعتها من قِبل فريق الإدارة في أقرب وقت.'}
               </p>
             </div>
           </div>
 
-          {/* Action button */}
+          {/* Contact Support Section */}
+          <div className="w-full space-y-3 pt-2 border-t border-[var(--border-color)]">
+            <p className="text-xs font-bold text-[var(--text-muted)]">
+              هل لديك استفسار أو ترغب في تسريع المراجعة؟ تواصل مع الدعم الفني:
+            </p>
+
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>تواصل مع الدعم عبر واتساب</span>
+            </a>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="py-2.5 px-3.5 rounded-xl bg-[var(--card-inner-bg)] hover:border-[var(--primary-color)]/50 border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-color)] font-bold flex items-center justify-center gap-2 transition-colors min-w-0"
+              >
+                <Mail className="w-3.5 h-3.5 text-[var(--primary-color)] shrink-0" />
+                <span dir="ltr" className="truncate">
+                  {SUPPORT_EMAIL}
+                </span>
+              </a>
+              <a
+                href={`tel:+${SUPPORT_WHATSAPP_NUMBER}`}
+                className="py-2.5 px-3.5 rounded-xl bg-[var(--card-inner-bg)] hover:border-[var(--primary-color)]/50 border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-color)] font-bold flex items-center justify-center gap-2 transition-colors min-w-0"
+              >
+                <Phone className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                <span dir="ltr" className="truncate">
+                  {SUPPORT_PHONE_DISPLAY}
+                </span>
+              </a>
+            </div>
+          </div>
+
+          {/* Back to Login */}
           <button
+            type="button"
             onClick={() => navigate('/login', { replace: true })}
-            className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-[#5B5CEB] hover:from-indigo-500 hover:to-[#4a4bbd] active:scale-[0.98] text-white font-bold text-sm rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-100 cursor-pointer"
+            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 text-white font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4" />
             <span>العودة لصفحة تسجيل الدخول</span>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
           </button>
         </div>
       </div>
-      
-      {/* Dynamic Keyframe Injection */}
-      <style>{`
-        @keyframes fadeInUp {
-          from {
-            opacity: 0;
-            transform: translateY(20px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        .animate-fade-in-up {
-          animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        @keyframes loading-bar {
-          0% { left: -40%; }
-          100% { left: 100%; }
-        }
-      `}</style>
     </div>
   )
 }

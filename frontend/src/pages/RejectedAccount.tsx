@@ -1,111 +1,108 @@
 import React from 'react'
-import SEO from '../components/SEO'
-import API from '../services/api'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { XCircle, UserPlus, AlertCircle } from 'lucide-react'
+import { XCircle, UserPlus, AlertCircle, MessageCircle, ArrowLeft } from 'lucide-react'
+import API from '../services/api'
+import SEO from '../components/SEO'
+import BrandLogo from '../components/BrandLogo'
+
+const SUPPORT_WHATSAPP_NUMBER = '201009469745'
 
 export default function RejectedAccount() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const reason = searchParams.get('reason') || 'لا يوجد سبب محدد'
   const email = searchParams.get('email')
+  const role = searchParams.get('role') || 'student'
+  const isTeacher = role === 'teacher'
 
   React.useEffect(() => {
-    if (email) {
-      // Auto delete the rejected account immediately after the first successful display
-      API.post('/auth/delete-rejected-account', { email })
-        .then(() => {
-          console.log('Rejected account auto-deleted successfully.')
-        })
-        .catch((err) => {
-          console.error('Failed to auto-delete rejected account', err)
-        })
+    // Only auto-delete rejected student accounts; preserve rejected teacher records & audit trail
+    if (email && !isTeacher) {
+      API.post('/auth/delete-rejected-account', { email }).catch((err) => {
+        console.error('Failed to auto-delete rejected student account', err)
+      })
     }
-  }, [email])
+  }, [email, isTeacher])
+
+  const whatsappUrl = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+    'مرحباً، تم رفض طلب حسابي على منصة خطوتك وأرغب في الاستفسار مع الدعم الفني.'
+  )}`
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-slate-950 text-slate-100 relative overflow-hidden font-sans select-none antialiased">
-      <SEO 
-        title="تم رفض الحساب" 
-        description="تم رفض طلب إنشاء حسابك من قبل إدارة المنصة." 
-        noindex={true} 
+    <div
+      className="min-h-screen w-full max-w-full overflow-x-hidden flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] relative font-sans px-4 py-10 text-right"
+      dir="rtl"
+    >
+      <SEO
+        title="تم رفض الطلب | منصة خطوتك"
+        description="تم رفض طلب إنشاء حسابك من قبل إدارة المنصة."
+        noindex={true}
       />
 
-      {/* Floating Glowing Orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-rose-600/10 rounded-full blur-[120px] pointer-events-none animate-pulse duration-[8000ms]"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#5B5CEB]/10 rounded-full blur-[120px] pointer-events-none animate-pulse duration-[6000ms]"></div>
+      <div
+        className="pointer-events-none fixed -top-24 -right-24 w-96 h-96 bg-rose-500/15 rounded-full blur-[120px]"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none fixed -bottom-24 -left-24 w-96 h-96 bg-[var(--primary-color)]/10 rounded-full blur-[120px]"
+        aria-hidden="true"
+      />
 
-      {/* Glassmorphic Container with entrance animation */}
-      <div className="relative z-10 w-full max-w-lg mx-4 animate-fade-in-up">
-        <div className="backdrop-blur-2xl bg-white/90 border border-white/40 rounded-[32px] p-8 md:p-10 shadow-[0_30px_70px_rgba(0,0,0,0.35)] flex flex-col items-center text-center space-y-8">
-          
-          {/* Logo & Platform Name */}
-          <div className="flex flex-col items-center space-y-3">
-            <div className="relative group">
-              <div className="absolute -inset-1.5 bg-gradient-to-r from-rose-400 to-[#5B5CEB] rounded-full blur opacity-25 group-hover:opacity-50 transition duration-1000"></div>
-              <img 
-                src="/logo.png" 
-                alt="خطوتك التعليمية" 
-                className="relative h-20 w-20 object-contain drop-shadow-[0_4px_10px_rgba(244,63,94,0.15)]" 
-              />
-            </div>
-            <h2 className="text-base font-black tracking-wide text-[#5B5CEB]">خطوتك التعليمية</h2>
+      <div className="relative z-10 w-full max-w-lg">
+        <div className="bg-[var(--card-bg)] border border-rose-500/30 rounded-3xl p-6 sm:p-9 shadow-2xl flex flex-col items-center text-center space-y-6">
+          <BrandLogo size="lg" />
+
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center">
+            <XCircle className="w-8 h-8" />
           </div>
 
-          {/* Indeterminate Loader bar with glowing effect */}
-          <div className="w-full">
-            <div className="h-2 w-full bg-slate-200/50 rounded-full overflow-hidden relative shadow-inner">
-              <div className="h-full bg-gradient-to-r from-rose-500 via-pink-400 to-rose-500 shadow-[0_0_8px_#f43f5e] w-3/5 rounded-full absolute animate-[loading-bar_3s_infinite_ease-in-out]"></div>
-            </div>
-          </div>
-
-          {/* Main Title & Description */}
-          <div className="space-y-4 text-center mt-2 w-full" dir="rtl">
-            <h1 className="text-[24px] md:text-[28px] font-bold text-slate-800 flex items-center justify-center gap-2.5">
-              <XCircle className="h-7 w-7 text-rose-500 animate-pulse" />
-              <span className="text-rose-500 font-extrabold leading-none">تم رفض الحساب</span>
+          <div className="space-y-4 w-full">
+            <h1 className="text-xl sm:text-2xl font-black text-rose-400">
+              {isTeacher ? 'تم رفض طلب الانضمام كمعلم' : 'تم رفض الحساب'}
             </h1>
-            
-            <div className="bg-slate-50 border border-slate-100 rounded-2xl p-6 text-right space-y-3 shadow-sm">
-              <h3 className="text-xs font-bold text-slate-400">سبب الرفض:</h3>
-              <p className="text-slate-700 font-black text-sm md:text-base leading-relaxed flex items-start gap-2 bg-rose-500/5 p-4 rounded-xl border border-rose-500/10">
-                <AlertCircle className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
-                <span>{reason}</span>
-              </p>
+
+            <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-5 text-right space-y-2.5">
+              <h2 className="text-xs font-bold text-[var(--text-muted)]">سبب الرفض:</h2>
+              <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm font-bold text-[var(--text-color)] flex items-start gap-2.5 leading-relaxed">
+                <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                <span className="break-words">{reason}</span>
+              </div>
             </div>
           </div>
 
-          {/* Action button */}
-          <button
-            onClick={() => navigate('/register', { replace: true })}
-            className="w-full py-3.5 bg-gradient-to-r from-rose-600 to-[#5B5CEB] hover:from-rose-500 hover:to-[#4a4bbd] active:scale-[0.98] text-white font-bold text-sm rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-rose-100 cursor-pointer"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>إنشاء حساب جديد</span>
-          </button>
+          <div className="w-full space-y-3 pt-1">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>التواصل مع الدعم الفني</span>
+            </a>
+
+            {isTeacher ? (
+              <button
+                type="button"
+                onClick={() => navigate('/login', { replace: true })}
+                className="w-full py-3.5 px-5 rounded-2xl bg-[var(--card-inner-bg)] hover:bg-[var(--border-color)]/30 border border-[var(--border-color)] text-[var(--text-color)] font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>العودة لصفحة تسجيل الدخول</span>
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/register', { replace: true })}
+                className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-rose-600 to-[var(--primary-color)] hover:brightness-110 text-white font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4 shrink-0" />
+                <span>إنشاء حساب جديد</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
-      
-      {/* Dynamic Keyframe Injection */}
-      <style>{`
-        @keyframes fadeInUp {
-          from {
-            opacity: 0;
-            transform: translateY(20px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        .animate-fade-in-up {
-          animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        @keyframes loading-bar {
-          0% { left: -40%; }
-          100% { left: 100%; }
-        }
-      `}</style>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import Unauthorized from '../pages/Unauthorized'
+import { postApprovalPath } from '../utils/teacherRouting'
 
 interface ProtectedRouteProps {
   children: React.ReactElement
@@ -16,6 +17,36 @@ export default function ProtectedRoute({ children, allowedRoles, requiredPermiss
   // 1. If not logged in, redirect directly to Login
   if (!isLoggedIn || !user) {
     return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  // 1b. Single source of truth: approval_status decides access
+  if (user.approval_status === 'pending') {
+    const roleParam = user.role === 'teacher' ? '?role=teacher' : ''
+    return <Navigate to={`/pending-approval${roleParam}`} replace />
+  }
+  if (user.approval_status === 'rejected') {
+    const reason = user.rejection_reason || 'لا يوجد سبب محدد'
+    const roleParam = user.role === 'teacher' ? 'teacher' : 'student'
+    return <Navigate to={`/rejected-account?role=${roleParam}&reason=${encodeURIComponent(reason)}`} replace />
+  }
+  if (user.approval_status === 'disabled') {
+    return <Navigate to="/login" replace />
+  }
+
+  // 1c. Approved teacher without an active subscription routes via postApprovalPath(user)
+  if (
+    user.role === 'teacher' &&
+    user.approval_status === 'approved' &&
+    user.has_active_subscription === false
+  ) {
+    const targetPath = postApprovalPath(user)
+    if (
+      location.pathname !== targetPath &&
+      location.pathname !== '/teacher/subscription' &&
+      location.pathname !== '/change-password'
+    ) {
+      return <Navigate to={targetPath} replace />
+    }
   }
 
   // 2. Force change password check

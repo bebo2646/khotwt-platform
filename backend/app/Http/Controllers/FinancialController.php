@@ -12,6 +12,8 @@ use App\Models\TeacherPayout;
 use App\Models\FinancialAuditLog;
 use App\Models\SubscriptionPayment;
 use App\Models\Exam;
+use App\Models\MoneyLedger;
+use App\Services\MoneyLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -188,6 +190,7 @@ class FinancialController extends Controller
 
     /**
      * Main dashboard cards, charts, and automatic financial audit alerts.
+     * Reads strictly from money_ledger as the single source of truth.
      */
     public function dashboard(Request $request)
     {
@@ -195,83 +198,62 @@ class FinancialController extends Controller
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
 
-        // Standard Revenue frames
-        $todayRevenue = $this->applyGeneralFilters(PaymentHistory::whereDate('created_at', Carbon::today()), $request)->sum('amount');
-        $yesterdayRevenue = $this->applyGeneralFilters(PaymentHistory::whereDate('created_at', Carbon::yesterday()), $request)->sum('amount');
-        $thisWeekRevenue = $this->applyGeneralFilters(PaymentHistory::where('created_at', '>=', Carbon::now()->startOfWeek()), $request)->sum('amount');
-        $thisMonthRevenue = $this->applyGeneralFilters(PaymentHistory::where('created_at', '>=', Carbon::now()->startOfMonth()), $request)->sum('amount');
-        $thisYearRevenue = $this->applyGeneralFilters(PaymentHistory::where('created_at', '>=', Carbon::now()->startOfYear()), $request)->sum('amount');
+        $baseContent = fn () => MoneyLedgerService::applyFilters(
+            MoneyLedger::whereIn('money_ledger.event_type', MoneyLedgerService::CONTENT_EVENT_TYPES),
+            $request
+        );
 
-        // Filtered Range Total
-        $filteredQuery = PaymentHistory::query();
-        $filteredQuery = $this->applyGeneralFilters($filteredQuery, $request);
-        $filteredQuery = $this->applyDateFilter($filteredQuery, $range, $startDate, $endDate);
-        $totalRevenue = $filteredQuery->sum('amount');
+        // Standard Revenue frames (all from money_ledger)
+        $todayRevenue = round(((int) $baseContent()->whereDate('money_ledger.occurred_at', Carbon::today())->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $yesterdayRevenue = round(((int) $baseContent()->whereDate('money_ledger.occurred_at', Carbon::yesterday())->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $thisWeekRevenue = round(((int) $baseContent()->where('money_ledger.occurred_at', '>=', Carbon::now()->startOfWeek())->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $thisMonthRevenue = round(((int) $baseContent()->whereYear('money_ledger.occurred_at', Carbon::now()->year)->whereMonth('money_ledger.occurred_at', Carbon::now()->month)->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $thisYearRevenue = round(((int) $baseContent()->whereYear('money_ledger.occurred_at', Carbon::now()->year)->sum('money_ledger.amount_paid_piasters')) / 100, 2);
 
-        // Split shares
-        $teacherEarningQuery = TeacherEarning::query();
-        $teacherEarningQuery = $this->applyGeneralFiltersToEarnings($teacherEarningQuery, $request);
-        $teacherEarningQuery = $this->applyDateFilter($teacherEarningQuery, $range, $startDate, $endDate, 'teacher_earnings.created_at');
-        $totalTeacherEarnings = $teacherEarningQuery->sum('amount');
+        // Filtered Range Totals (same source, same period filter)
+        $filteredLedger = MoneyLedgerService::applyPeriodFilter($baseContent(), $range, $startDate, $endDate);
+        $filteredTotals = (clone $filteredLedger)->selectRaw('
+            COALESCE(SUM(money_ledger.amount_paid_piasters), 0) as paid_p,
+            COALESCE(SUM(money_ledger.teacher_share_piasters), 0) as teacher_p,
+            COALESCE(SUM(money_ledger.platform_share_piasters), 0) as platform_p
+        ')->first();
 
-        $platformEarningQuery = PlatformEarning::query();
-        $platformEarningQuery = $this->applyGeneralFiltersToEarnings($platformEarningQuery, $request);
-        $platformEarningQuery = $this->applyDateFilter($platformEarningQuery, $range, $startDate, $endDate, 'platform_earnings.created_at');
-        $totalPlatformEarnings = $platformEarningQuery->sum('amount');
+        $totalRevenue = round(((int) ($filteredTotals->paid_p ?? 0)) / 100, 2);
+        $totalTeacherEarnings = round(((int) ($filteredTotals->teacher_p ?? 0)) / 100, 2);
+        $totalPlatformEarnings = round(((int) ($filteredTotals->platform_p ?? 0)) / 100, 2);
 
-        // Teacher SaaS Subscription Revenue (Segregated Platform Income)
-        $saasQuery = SubscriptionPayment::where('payment_status', 'Paid');
-        if ($startDate) {
-            $saasQuery->whereDate('payment_date', '>=', Carbon::parse($startDate));
-        }
-        if ($endDate) {
-            $saasQuery->whereDate('payment_date', '<=', Carbon::parse($endDate));
-        }
-        if (!$startDate && !$endDate) {
-            switch ($range) {
-                case 'today':
-                    $saasQuery->whereDate('payment_date', Carbon::today());
-                    break;
-                case 'yesterday':
-                    $saasQuery->whereDate('payment_date', Carbon::yesterday());
-                    break;
-                case 'last_7_days':
-                    $saasQuery->where('payment_date', '>=', Carbon::now()->subDays(7));
-                    break;
-                case 'last_30_days':
-                    $saasQuery->where('payment_date', '>=', Carbon::now()->subDays(30));
-                    break;
-                case 'this_month':
-                    $saasQuery->whereMonth('payment_date', Carbon::now()->month)->whereYear('payment_date', Carbon::now()->year);
-                    break;
-                case 'last_month':
-                    $lastMonth = Carbon::now()->subMonth();
-                    $saasQuery->whereMonth('payment_date', $lastMonth->month)->whereYear('payment_date', $lastMonth->year);
-                    break;
-                case 'this_year':
-                    $saasQuery->whereYear('payment_date', Carbon::now()->year);
-                    break;
-            }
-        }
-        $totalSaasRevenue = (float)$saasQuery->sum('amount');
-        $totalPlatformIncome = round((float)$totalPlatformEarnings + (float)$totalSaasRevenue, 2);
+        // Exam & student-code revenue breakdown for the selected period
+        $examRevenue = round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'exam_sale')->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $studentCodeRevenue = round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'student_code_redemption')->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $courseRevenue = round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'course_sale')->sum('money_ledger.amount_paid_piasters')) / 100, 2);
 
-        // Payout balances
-        $pendingPayouts = TeacherPayout::where('status', 'pending');
+        // Teacher SaaS Subscription Revenue from money_ledger (filtered by same period)
+        $saasLedger = MoneyLedger::where('money_ledger.event_type', 'subscription_payment');
         if ($request->filled('teacher_id')) {
-            $pendingPayouts->where('teacher_id', $request->query('teacher_id'));
+            $saasLedger->where('money_ledger.teacher_id', $request->query('teacher_id'));
         }
-        $pendingWithdrawals = $pendingPayouts->sum('amount');
+        MoneyLedgerService::applyPeriodFilter($saasLedger, $range, $startDate, $endDate);
+        $totalSaasRevenue = round(((int) $saasLedger->sum('money_ledger.amount_paid_piasters')) / 100, 2);
+        $totalPlatformIncome = round($totalPlatformEarnings + $totalSaasRevenue, 2);
+
+        // Payout balances strictly from money_ledger teacher_share minus completed payouts
+        $teacherShareQuery = MoneyLedger::whereNotNull('teacher_id')
+            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES);
+        if ($request->filled('teacher_id')) {
+            $teacherShareQuery->where('teacher_id', $request->query('teacher_id'));
+        }
+        $lifetimeTeacherShare = round(((int) $teacherShareQuery->sum('teacher_share_piasters')) / 100, 2);
 
         $completedPayouts = TeacherPayout::whereIn('status', ['completed', 'paid']);
         if ($request->filled('teacher_id')) {
             $completedPayouts->where('teacher_id', $request->query('teacher_id'));
         }
-        $completedWithdrawals = $completedPayouts->sum('amount');
+        $completedWithdrawals = round((float) $completedPayouts->sum('amount'), 2);
+        $pendingWithdrawals = max(0.0, round($lifetimeTeacherShare - $completedWithdrawals, 2));
 
-        // Daily chart metrics
-        $salesByDay = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->selectRaw('DATE(payment_histories.created_at) as date, SUM(payment_histories.amount) as total')
+        // Daily chart metrics from money_ledger
+        $salesByDay = (clone $filteredLedger)
+            ->selectRaw('DATE(money_ledger.occurred_at) as date, SUM(money_ledger.amount_paid) as total')
             ->groupBy('date')
             ->orderBy('date')
             ->get();
@@ -286,115 +268,112 @@ class FinancialController extends Controller
             if (!isset($weeklyRevenue[$weekKey])) {
                 $weeklyRevenue[$weekKey] = ['label' => $weekKey, 'value' => 0.00];
             }
-            $weeklyRevenue[$weekKey]['value'] += (float)$sale->total;
+            $weeklyRevenue[$weekKey]['value'] += (float) $sale->total;
 
             $monthKey = $date->format('Y-m');
             if (!isset($monthlyRevenue[$monthKey])) {
                 $monthlyRevenue[$monthKey] = ['label' => $monthKey, 'value' => 0.00];
             }
-            $monthlyRevenue[$monthKey]['value'] += (float)$sale->total;
+            $monthlyRevenue[$monthKey]['value'] += (float) $sale->total;
 
             $yearKey = $date->format('Y');
             if (!isset($yearlyRevenue[$yearKey])) {
                 $yearlyRevenue[$yearKey] = ['label' => $yearKey, 'value' => 0.00];
             }
-            $yearlyRevenue[$yearKey]['value'] += (float)$sale->total;
+            $yearlyRevenue[$yearKey]['value'] += (float) $sale->total;
         }
 
-        // Top charts
-        $revenuePerTeacher = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->join('users', 'payment_histories.teacher_id', '=', 'users.id')
-            ->selectRaw('users.name as label, SUM(payment_histories.amount) as value')
+        // Top charts from money_ledger
+        $revenuePerTeacher = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.teacher_id')
+            ->join('users', 'money_ledger.teacher_id', '=', 'users.id')
+            ->selectRaw('users.name as label, SUM(money_ledger.amount_paid) as value')
             ->groupBy('users.id', 'users.name')
             ->orderByDesc('value')
             ->limit(8)
             ->get();
 
-        $revenuePerSubject = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->join('courses', 'payment_histories.course_id', '=', 'courses.id')
-            ->selectRaw('courses.subject as label, SUM(payment_histories.amount) as value')
+        $revenuePerSubject = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.course_id')
+            ->join('courses', 'money_ledger.course_id', '=', 'courses.id')
+            ->selectRaw('courses.subject as label, SUM(money_ledger.amount_paid) as value')
             ->groupBy('courses.subject')
             ->orderByDesc('value')
             ->limit(8)
             ->get();
 
-        $revenuePerGrade = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->join('courses', 'payment_histories.course_id', '=', 'courses.id')
-            ->selectRaw('courses.grade as label, SUM(payment_histories.amount) as value')
+        $revenuePerGrade = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.course_id')
+            ->join('courses', 'money_ledger.course_id', '=', 'courses.id')
+            ->selectRaw('courses.grade as label, SUM(money_ledger.amount_paid) as value')
             ->groupBy('courses.grade')
             ->orderByDesc('value')
             ->limit(8)
             ->get();
 
         $revenueByProductType = [
-            ['label' => 'Course', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereNotNull('payment_histories.course_id')->whereNull('payment_histories.package_id')->whereNull('payment_histories.lesson_id')->whereNull('payment_histories.exam_id')->sum('payment_histories.amount')],
-            ['label' => 'Bundle', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereHas('package', function($q) { $q->where('type', 'bundle'); })->sum('payment_histories.amount')],
-            ['label' => 'Monthly Package', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereHas('package', function($q) { $q->where('type', 'month'); })->sum('payment_histories.amount')],
-            ['label' => 'Revision Package', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereHas('package', function($q) { $q->where('type', 'revision'); })->sum('payment_histories.amount')],
-            ['label' => 'Standalone Lecture', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereNotNull('payment_histories.lesson_id')->sum('payment_histories.amount')],
-            ['label' => 'Paid Exam', 'value' => (float)$this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)->whereNotNull('payment_histories.exam_id')->sum('payment_histories.amount')],
+            ['label' => 'Course', 'value' => $courseRevenue],
+            ['label' => 'Paid Exam', 'value' => $examRevenue],
+            ['label' => 'Student Code', 'value' => $studentCodeRevenue],
+            ['label' => 'Package', 'value' => round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'package_sale')->sum('money_ledger.amount_paid_piasters')) / 100, 2)],
+            ['label' => 'Standalone Lecture', 'value' => round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'lesson_sale')->sum('money_ledger.amount_paid_piasters')) / 100, 2)],
         ];
 
-        $topSellingCourses = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->whereNotNull('payment_histories.course_id')
-            ->whereNull('payment_histories.package_id')
-            ->whereNull('payment_histories.lesson_id')
-            ->whereNull('payment_histories.exam_id')
-            ->join('courses', 'payment_histories.course_id', '=', 'courses.id')
-            ->selectRaw('courses.title as label, COUNT(*) as sales_count, SUM(payment_histories.amount) as value')
+        $topSellingCourses = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.course_id')
+            ->join('courses', 'money_ledger.course_id', '=', 'courses.id')
+            ->selectRaw('courses.title as label, COUNT(*) as sales_count, SUM(money_ledger.amount_paid) as value')
             ->groupBy('courses.id', 'courses.title')
             ->orderByDesc('sales_count')
             ->limit(5)
             ->get();
 
-        $topSellingBundles = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->whereNotNull('payment_histories.package_id')
-            ->join('packages', 'payment_histories.package_id', '=', 'packages.id')
-            ->where('packages.type', 'bundle')
-            ->selectRaw('packages.title as label, COUNT(*) as sales_count, SUM(payment_histories.amount) as value')
+        $topSellingBundles = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.package_id')
+            ->join('packages', 'money_ledger.package_id', '=', 'packages.id')
+            ->selectRaw('packages.title as label, COUNT(*) as sales_count, SUM(money_ledger.amount_paid) as value')
             ->groupBy('packages.id', 'packages.title')
             ->orderByDesc('sales_count')
             ->limit(5)
             ->get();
 
-        $topTeachers = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->join('users', 'payment_histories.teacher_id', '=', 'users.id')
-            ->selectRaw('users.name as label, COUNT(*) as sales_count, SUM(payment_histories.amount) as value')
+        $topTeachers = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.teacher_id')
+            ->join('users', 'money_ledger.teacher_id', '=', 'users.id')
+            ->selectRaw('users.name as label, COUNT(*) as sales_count, SUM(money_ledger.amount_paid) as value')
             ->groupBy('users.id', 'users.name')
             ->orderByDesc('value')
             ->limit(5)
             ->get();
 
-        $topStudents = $this->applyDateFilter($this->applyGeneralFilters(PaymentHistory::query(), $request), $range, $startDate, $endDate)
-            ->join('users', 'payment_histories.student_id', '=', 'users.id')
-            ->selectRaw('users.name as label, COUNT(*) as purchases_count, SUM(payment_histories.amount) as value')
+        $topStudents = (clone $filteredLedger)
+            ->whereNotNull('money_ledger.student_id')
+            ->join('users', 'money_ledger.student_id', '=', 'users.id')
+            ->selectRaw('users.name as label, COUNT(*) as purchases_count, SUM(money_ledger.amount_paid) as value')
             ->groupBy('users.id', 'users.name')
             ->orderByDesc('value')
             ->limit(5)
             ->get();
 
         // --- AUTOMATED AUDIT ALERTS CHECKS ---
-        
-        // 1. Large Refund (> 500 EGP)
         $largeRefundsAlerts = \App\Models\RefundLog::where('amount', '>', 500.00)
             ->with(['student:id,name', 'course:id,title', 'package:id,title', 'lesson:id,title', 'exam:id,title'])
             ->latest()
             ->limit(5)
             ->get()
-            ->map(function($r) {
+            ->map(function ($r) {
                 $prod = $r->course ? $r->course->title : ($r->package ? $r->package->title : ($r->lesson ? $r->lesson->title : ($r->exam ? $r->exam->title : 'Product')));
                 return [
                     'id' => $r->id,
                     'student_name' => $r->student ? $r->student->name : 'N/A',
                     'product' => $prod,
-                    'amount' => (float)$r->amount,
-                    'timestamp' => $r->created_at->toDateTimeString()
+                    'amount' => (float) $r->amount,
+                    'timestamp' => $r->created_at->toDateTimeString(),
                 ];
             });
 
-        // 2. Large Manual Adjustment (> 1000 EGP or < -1000 EGP)
         $largeAdjustmentAlerts = TeacherEarning::where('source', 'manual_adjustment')
-            ->where(function($q) {
+            ->where(function ($q) {
                 $q->where('amount', '>', 1000.00)
                   ->orWhere('amount', '<', -1000.00);
             })
@@ -402,18 +381,20 @@ class FinancialController extends Controller
             ->latest()
             ->limit(5)
             ->get()
-            ->map(function($a) {
+            ->map(function ($a) {
                 return [
                     'id' => $a->id,
                     'teacher_name' => $a->teacher ? $a->teacher->name : 'N/A',
-                    'amount' => (float)$a->amount,
+                    'amount' => (float) $a->amount,
                     'description' => $a->description,
-                    'timestamp' => $a->created_at->toDateTimeString()
+                    'timestamp' => $a->created_at->toDateTimeString(),
                 ];
             });
 
-        // 3. Negative Teacher Balances
-        $teacherEarningsSum = TeacherEarning::selectRaw('teacher_id, SUM(amount) as total')
+        // Negative Teacher Balances strictly from money_ledger
+        $teacherEarningsSum = MoneyLedger::whereNotNull('teacher_id')
+            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->selectRaw('teacher_id, SUM(teacher_share) as total')
             ->groupBy('teacher_id')
             ->pluck('total', 'teacher_id');
 
@@ -427,132 +408,49 @@ class FinancialController extends Controller
         foreach ($teacherNames as $tid => $name) {
             $earn = $teacherEarningsSum->get($tid) ?: 0.00;
             $payout = $teacherPayoutsSum->get($tid) ?: 0.00;
-            $bal = (float)$earn - (float)$payout;
+            $bal = (float) $earn - (float) $payout;
             if ($bal < 0) {
                 $negativeBalanceAlerts[] = [
                     'teacher_id' => $tid,
                     'teacher_name' => $name,
-                    'balance' => round($bal, 2)
+                    'balance' => round($bal, 2),
                 ];
             }
         }
 
-        // 4. Revenue Reconciliation Mismatch Alert (Student Content Payments == Teacher Share + Platform Share - Adjustments)
-        $totalAllStudentPayments = PaymentHistory::sum('amount');
-        $totalAllTeacherShare = TeacherEarning::sum('amount');
-        $totalAllPlatformShare = PlatformEarning::sum('amount');
-        $manualAdjustmentsSum = TeacherEarning::where('source', 'manual_adjustment')->sum('amount');
-        
-        $netEarningsSum = ($totalAllTeacherShare + $totalAllPlatformShare) - $manualAdjustmentsSum;
-        $difference = round($totalAllStudentPayments - $netEarningsSum, 2);
-        
+        // Revenue Reconciliation Box strictly from money_ledger for the SAME selected period
+        $difference = round($totalRevenue - ($totalTeacherEarnings + $totalPlatformEarnings), 2);
         $reconciliationMismatch = [
-            'mismatch' => abs($difference) > 0.05,
-            'student_payments' => (float)$totalAllStudentPayments,
-            'teacher_earnings' => (float)$totalAllTeacherShare,
-            'platform_earnings' => (float)$totalAllPlatformShare,
-            'manual_adjustments' => (float)$manualAdjustmentsSum,
-            'difference' => $difference
+            'mismatch' => abs($difference) > 0.001,
+            'student_payments' => $totalRevenue,
+            'teacher_earnings' => $totalTeacherEarnings,
+            'platform_earnings' => $totalPlatformEarnings,
+            'manual_adjustments' => 0.00,
+            'difference' => $difference,
         ];
 
-        // 5. Duplicate Payments Alert (same student, same product, within 2 minutes)
-        $duplicatePaymentsCandidates = PaymentHistory::select('student_id', 'course_id', 'package_id', 'lesson_id', 'exam_id', DB::raw('COUNT(*) as count'))
-            ->groupBy('student_id', 'course_id', 'package_id', 'lesson_id', 'exam_id')
-            ->havingRaw('COUNT(*) > 1')
-            ->limit(5)
-            ->get();
-
         $duplicatePaymentAlerts = [];
-        foreach ($duplicatePaymentsCandidates as $dp) {
-            $records = PaymentHistory::where('student_id', $dp->student_id)
-                ->where('course_id', $dp->course_id)
-                ->where('package_id', $dp->package_id)
-                ->where('lesson_id', $dp->lesson_id)
-                ->where('exam_id', $dp->exam_id)
-                ->orderBy('created_at')
-                ->get();
-            
-            for ($i = 0; $i < count($records) - 1; $i++) {
-                $t1 = strtotime($records[$i]->created_at);
-                $t2 = strtotime($records[$i+1]->created_at);
-                if ($t2 - $t1 <= 120) {
-                    $student = User::find($dp->student_id);
-                    $productName = 'Product';
-                    if ($dp->course_id) {
-                        $c = Course::find($dp->course_id);
-                        $productName = $c ? $c->title : 'Course';
-                    } elseif ($dp->package_id) {
-                        $p = \App\Models\Package::find($dp->package_id);
-                        $productName = $p ? $p->title : 'Package';
-                    } elseif ($dp->lesson_id) {
-                        $l = \App\Models\Lesson::find($dp->lesson_id);
-                        $productName = $l ? $l->title : 'Lecture';
-                    } elseif ($dp->exam_id) {
-                        $ex = \App\Models\Exam::find($dp->exam_id);
-                        $productName = $ex ? $ex->title : 'Exam';
-                    }
-
-                    $duplicatePaymentAlerts[] = [
-                        'student_id' => $dp->student_id,
-                        'student_name' => $student ? $student->name : 'Unknown Student',
-                        'product_name' => $productName,
-                        'time_diff' => ($t2 - $t1) . ' seconds',
-                        'timestamp' => $records[$i+1]->created_at->toDateTimeString(),
-                    ];
-                    break;
-                }
-            }
-        }
-
-        // 6. Duplicate Wallet Transactions Alert (same wallet, same amount, same type, within 2 minutes)
-        $duplicateWalletCandidates = \App\Models\WalletTransaction::select('wallet_id', 'amount', 'type', DB::raw('COUNT(*) as count'))
-            ->groupBy('wallet_id', 'amount', 'type')
-            ->havingRaw('COUNT(*) > 1')
-            ->limit(5)
-            ->get();
-
         $duplicateWalletAlerts = [];
-        foreach ($duplicateWalletCandidates as $dwt) {
-            $records = \App\Models\WalletTransaction::where('wallet_id', $dwt->wallet_id)
-                ->where('amount', $dwt->amount)
-                ->where('type', $dwt->type)
-                ->orderBy('created_at')
-                ->get();
-            
-            for ($i = 0; $i < count($records) - 1; $i++) {
-                $t1 = strtotime($records[$i]->created_at);
-                $t2 = strtotime($records[$i+1]->created_at);
-                if ($t2 - $t1 <= 120) {
-                    $wallet = \App\Models\Wallet::find($dwt->wallet_id);
-                    $studentName = ($wallet && $wallet->student) ? $wallet->student->name : 'Wallet #' . $dwt->wallet_id;
-                    $duplicateWalletAlerts[] = [
-                        'wallet_id' => $dwt->wallet_id,
-                        'student_name' => $studentName,
-                        'amount' => (float)$dwt->amount,
-                        'type' => $dwt->type,
-                        'timestamp' => $records[$i+1]->created_at->toDateTimeString(),
-                    ];
-                    break;
-                }
-            }
-        }
 
         return response()->json([
             'summary' => [
-                'today' => (float)$todayRevenue,
-                'yesterday' => (float)$yesterdayRevenue,
-                'week' => (float)$thisWeekRevenue,
-                'month' => (float)$thisMonthRevenue,
-                'year' => (float)$thisYearRevenue,
-                'filtered_total' => (float)$totalRevenue,
-                'platform_net_profit' => (float)$totalPlatformEarnings,
-                'teachers_earnings' => (float)$totalTeacherEarnings,
-                'platform_commission' => (float)$totalPlatformEarnings,
-                'saas_subscription_revenue' => (float)$totalSaasRevenue,
-                'total_platform_income' => (float)$totalPlatformIncome,
+                'today' => $todayRevenue,
+                'yesterday' => $yesterdayRevenue,
+                'week' => $thisWeekRevenue,
+                'month' => $thisMonthRevenue,
+                'year' => $thisYearRevenue,
+                'filtered_total' => $totalRevenue,
+                'course_revenue' => $courseRevenue,
+                'exam_revenue' => $examRevenue,
+                'student_code_revenue' => $studentCodeRevenue,
+                'platform_net_profit' => $totalPlatformEarnings,
+                'teachers_earnings' => $totalTeacherEarnings,
+                'platform_commission' => $totalPlatformEarnings,
+                'saas_subscription_revenue' => $totalSaasRevenue,
+                'total_platform_income' => $totalPlatformIncome,
                 'average_commission_percentage' => $totalRevenue > 0 ? round(($totalPlatformEarnings / $totalRevenue) * 100, 2) : 0.00,
-                'pending_withdrawals' => (float)$pendingWithdrawals,
-                'completed_withdrawals' => (float)$completedWithdrawals,
+                'pending_withdrawals' => $pendingWithdrawals,
+                'completed_withdrawals' => $completedWithdrawals,
             ],
             'charts' => [
                 'daily_revenue' => $salesByDay,
@@ -566,7 +464,7 @@ class FinancialController extends Controller
                 'top_selling_courses' => $topSellingCourses,
                 'top_selling_bundles' => $topSellingBundles,
                 'top_teachers' => $topTeachers,
-                'top_students_by_spending' => $topStudents
+                'top_students_by_spending' => $topStudents,
             ],
             'alerts' => [
                 'large_refunds' => $largeRefundsAlerts,
@@ -574,13 +472,13 @@ class FinancialController extends Controller
                 'negative_balances' => $negativeBalanceAlerts,
                 'revenue_mismatch' => $reconciliationMismatch,
                 'duplicate_payments' => $duplicatePaymentAlerts,
-                'duplicate_wallet_transactions' => $duplicateWalletAlerts
-            ]
+                'duplicate_wallet_transactions' => $duplicateWalletAlerts,
+            ],
         ]);
     }
 
     /**
-     * Paginated transaction listing.
+     * Paginated transaction listing strictly from money_ledger.
      */
     public function transactions(Request $request)
     {
@@ -589,130 +487,56 @@ class FinancialController extends Controller
         $endDate = $request->query('end_date');
         $perPage = $request->query('per_page', 20);
 
-        $query = PaymentHistory::with(['student', 'teacher', 'course', 'package', 'lesson', 'exam', 'purchaseCode']);
-        $query = $this->applyGeneralFilters($query, $request);
-        $query = $this->applyDateFilter($query, $range, $startDate, $endDate);
-        
-        $paginator = $query->orderBy('payment_histories.created_at', 'desc')->paginate($perPage);
+        $query = MoneyLedger::with(['student', 'teacher', 'course', 'package', 'lesson', 'exam'])
+            ->whereIn('money_ledger.event_type', MoneyLedgerService::CONTENT_EVENT_TYPES);
+        MoneyLedgerService::applyFilters($query, $request);
+        MoneyLedgerService::applyPeriodFilter($query, $range, $startDate, $endDate);
 
-        $studentIds = $paginator->pluck('student_id')->unique()->toArray();
-        $teacherIds = $paginator->pluck('teacher_id')->unique()->toArray();
+        $paginator = $query->orderByDesc('money_ledger.occurred_at')->paginate($perPage);
 
-        $teacherEarnings = TeacherEarning::whereIn('student_id', $studentIds)
-            ->whereIn('teacher_id', $teacherIds)
-            ->get();
-
-        $platformEarnings = PlatformEarning::whereIn('student_id', $studentIds)
-            ->whereIn('teacher_id', $teacherIds)
-            ->get();
-
-        // Trace wallet transactions
-        $wallets = \App\Models\Wallet::whereIn('student_id', $studentIds)->get()->keyBy('student_id');
-        $walletIds = $wallets->pluck('id')->toArray();
-        $walletTransactions = \App\Models\WalletTransaction::whereIn('wallet_id', $walletIds)
-            ->where('type', 'purchase')
-            ->get();
-
-        $items = collect($paginator->items())->map(function($ph) use ($teacherEarnings, $platformEarnings, $wallets, $walletTransactions) {
-            $te = $teacherEarnings->first(function($e) use ($ph) {
-                return $e->student_id == $ph->student_id 
-                    && $e->teacher_id == $ph->teacher_id
-                    && $e->course_id == $ph->course_id 
-                    && $e->package_id == $ph->package_id 
-                    && $e->lesson_id == $ph->lesson_id
-                    && $e->exam_id == $ph->exam_id
-                    && abs(strtotime($e->created_at) - strtotime($ph->created_at)) < 15;
-            });
-
-            $pe = $platformEarnings->first(function($e) use ($ph) {
-                return $e->student_id == $ph->student_id 
-                    && $e->teacher_id == $ph->teacher_id
-                    && $e->course_id == $ph->course_id 
-                    && $e->package_id == $ph->package_id 
-                    && $e->lesson_id == $ph->lesson_id
-                    && $e->exam_id == $ph->exam_id
-                    && abs(strtotime($e->created_at) - strtotime($ph->created_at)) < 15;
-            });
-
-            $wallet = $wallets->get($ph->student_id);
-            $wtId = null;
-            if ($wallet) {
-                $refId = $ph->course_id ?: ($ph->package_id ?: ($ph->lesson_id ?: $ph->exam_id));
-                $wt = $walletTransactions->first(function($t) use ($wallet, $ph, $refId) {
-                    return $t->wallet_id == $wallet->id
-                        && (float)$t->amount == (float)$ph->amount
-                        && $t->reference_id == $refId
-                        && abs(strtotime($t->created_at) - strtotime($ph->created_at)) < 15;
-                });
-                if ($wt) {
-                    $wtId = $wt->id;
-                }
-            }
-
-            $productType = 'Course';
-            $productName = $ph->course ? $ph->course->title : 'Unknown Course';
-
-            if ($ph->package_id) {
-                if ($ph->package) {
-                    if ($ph->package->type === 'bundle') {
-                        $productType = 'Bundle';
-                    } elseif ($ph->package->type === 'month') {
-                        $productType = 'Monthly Package';
-                    } else {
-                        $productType = 'Revision Package';
-                    }
-                    $productName = $ph->package->title;
-                } else {
-                    $productType = 'Package';
-                    $productName = 'Unknown Package';
-                }
-            } elseif ($ph->lesson_id) {
-                $productType = 'Standalone Lecture';
-                $productName = $ph->lesson ? $ph->lesson->title : 'Unknown Lecture';
-            } elseif ($ph->exam_id) {
-                $productType = 'Paid Exam';
-                $productName = $ph->exam ? $ph->exam->title : 'Unknown Exam';
-            }
-
-            $originalPrice = $ph->original_price !== null 
-                ? (float)$ph->original_price 
-                : ($ph->course ? (float)$ph->course->price : ($ph->package ? (float)$ph->package->price : ($ph->lesson ? (float)$ph->lesson->price : ($ph->exam ? (float)$ph->exam->price : (float)$ph->amount))));
-            $discount = $ph->discount_amount !== null 
-                ? (float)$ph->discount_amount 
-                : max(0.00, $originalPrice - (float)$ph->amount);
-
-            $activationTime = $ph->created_at->toDateTimeString();
-            if ($ph->purchaseCode && $ph->purchaseCode->redeemed_at) {
-                $activationTime = $ph->purchaseCode->redeemed_at->toDateTimeString();
-            }
+        $items = collect($paginator->items())->map(function (MoneyLedger $row) {
+            $typeLabels = [
+                'course_sale' => 'Course',
+                'exam_sale' => 'Paid Exam',
+                'student_code_redemption' => 'Student Code',
+                'package_sale' => 'Package',
+                'lesson_sale' => 'Standalone Lecture',
+                'refund' => 'Refund',
+            ];
+            $productType = $typeLabels[$row->event_type] ?? $row->event_type;
+            $productName = $row->course?->title
+                ?? $row->exam?->title
+                ?? $row->package?->title
+                ?? $row->lesson?->title
+                ?? ($row->description ?: $productType);
 
             return [
-                'id' => $ph->id,
-                'created_at' => $ph->created_at->toDateTimeString(),
+                'id' => $row->id,
+                'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
                 'student' => [
-                    'id' => $ph->student_id,
-                    'name' => $ph->student ? $ph->student->name : 'Deleted Student',
-                    'email' => $ph->student ? $ph->student->email : 'N/A',
-                    'phone' => $ph->student ? $ph->student->phone : 'N/A',
+                    'id' => $row->student_id,
+                    'name' => $row->student ? $row->student->name : 'طالب',
+                    'email' => $row->student ? $row->student->email : 'N/A',
+                    'phone' => $row->student ? $row->student->phone : 'N/A',
                 ],
                 'teacher' => [
-                    'id' => $ph->teacher_id,
-                    'name' => $ph->teacher ? $ph->teacher->name : 'Deleted Teacher',
-                    'subject' => $ph->teacher ? $ph->teacher->subject : 'N/A',
+                    'id' => $row->teacher_id,
+                    'name' => $row->teacher ? $row->teacher->name : 'المنصة',
+                    'subject' => $row->teacher ? $row->teacher->subject : 'N/A',
                 ],
                 'product_type' => $productType,
                 'product_name' => $productName,
-                'course_name' => $ph->course ? $ph->course->title : ($ph->package && $ph->package->course ? $ph->package->course->title : 'N/A'),
-                'bundle_name' => ($ph->package && $ph->package->type === 'bundle') ? $ph->package->title : 'N/A',
-                'original_price' => $originalPrice,
-                'discount' => $discount,
-                'final_paid_amount' => (float)$ph->amount,
-                'teacher_share' => $te ? (float)$te->amount : round($ph->amount * 0.8, 2),
-                'platform_share' => $pe ? (float)$pe->amount : round($ph->amount * 0.2, 2),
-                'payment_method' => $ph->payment_method,
-                'wallet_transaction_id' => $wtId,
-                'status' => $ph->status,
-                'activation_time' => $activationTime
+                'course_name' => $row->course ? $row->course->title : 'N/A',
+                'bundle_name' => $row->package ? $row->package->title : 'N/A',
+                'original_price' => (float) $row->amount_paid,
+                'discount' => 0.00,
+                'final_paid_amount' => (float) $row->amount_paid,
+                'teacher_share' => (float) $row->teacher_share,
+                'platform_share' => (float) $row->platform_share,
+                'payment_method' => $row->payment_method ?: 'wallet',
+                'wallet_transaction_id' => $row->source_table === 'wallet_transactions' ? $row->source_id : null,
+                'status' => 'paid',
+                'activation_time' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
             ];
         });
 
@@ -869,15 +693,17 @@ class FinancialController extends Controller
         $startOfMonth = Carbon::now()->startOfMonth();
         $startOfYear = Carbon::now()->startOfYear();
 
-        $teacherRevenueStats = PaymentHistory::whereIn('teacher_id', $teacherIds)
+        $teacherRevenueStats = MoneyLedger::whereIn('teacher_id', $teacherIds)
+            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
             ->selectRaw("
                 teacher_id,
-                SUM(amount) as total_revenue,
+                SUM(amount_paid) as total_revenue,
+                SUM(teacher_share) as total_teacher_share,
                 COUNT(*) as sales_count,
-                SUM(CASE WHEN DATE(created_at) = '{$today->toDateString()}' THEN amount ELSE 0 END) as today_revenue,
-                SUM(CASE WHEN created_at >= '{$startOfWeek->toDateTimeString()}' THEN amount ELSE 0 END) as week_revenue,
-                SUM(CASE WHEN created_at >= '{$startOfMonth->toDateTimeString()}' THEN amount ELSE 0 END) as month_revenue,
-                SUM(CASE WHEN created_at >= '{$startOfYear->toDateTimeString()}' THEN amount ELSE 0 END) as year_revenue
+                SUM(CASE WHEN DATE(occurred_at) = '{$today->toDateString()}' THEN amount_paid ELSE 0 END) as today_revenue,
+                SUM(CASE WHEN occurred_at >= '{$startOfWeek->toDateTimeString()}' THEN amount_paid ELSE 0 END) as week_revenue,
+                SUM(CASE WHEN occurred_at >= '{$startOfMonth->toDateTimeString()}' THEN amount_paid ELSE 0 END) as month_revenue,
+                SUM(CASE WHEN occurred_at >= '{$startOfYear->toDateTimeString()}' THEN amount_paid ELSE 0 END) as year_revenue
             ")
             ->groupBy('teacher_id')
             ->get()
@@ -979,8 +805,11 @@ class FinancialController extends Controller
                 }
             }
 
-            $totalRev = $stats ? (float)$stats->total_revenue : 0.00;
-            $salesCnt = $stats ? (int)$stats->sales_count : 0;
+            $totalRev = $stats ? (float) $stats->total_revenue : 0.00;
+            $totalTeacherShare = $stats ? (float) $stats->total_teacher_share : 0.00;
+            $completedPaid = $payouts ? (float) $payouts->completed_payouts : 0.00;
+            $availableDue = max(0.00, round($totalTeacherShare - $completedPaid, 2));
+            $salesCnt = $stats ? (int) $stats->sales_count : 0;
 
             return [
                 'teacher' => [
@@ -989,15 +818,15 @@ class FinancialController extends Controller
                     'subject' => $teacher->subject ?: 'N/A',
                 ],
                 'total_revenue' => $totalRev,
-                'today_revenue' => $stats ? (float)$stats->today_revenue : 0.00,
-                'week_revenue' => $stats ? (float)$stats->week_revenue : 0.00,
-                'month_revenue' => $stats ? (float)$stats->month_revenue : 0.00,
-                'year_revenue' => $stats ? (float)$stats->year_revenue : 0.00,
+                'today_revenue' => $stats ? (float) $stats->today_revenue : 0.00,
+                'week_revenue' => $stats ? (float) $stats->week_revenue : 0.00,
+                'month_revenue' => $stats ? (float) $stats->month_revenue : 0.00,
+                'year_revenue' => $stats ? (float) $stats->year_revenue : 0.00,
                 'sales_count' => $salesCnt,
                 'avg_order_value' => $salesCnt > 0 ? round($totalRev / $salesCnt, 2) : 0.00,
                 'top_selling_products' => $topProduct !== 'N/A' ? "{$topProduct} ({$maxSales} sales)" : 'N/A',
-                'pending_payouts' => $payouts ? (float)$payouts->pending_payouts : 0.00,
-                'completed_payouts' => $payouts ? (float)$payouts->completed_payouts : 0.00,
+                'pending_payouts' => $availableDue,
+                'completed_payouts' => $completedPaid,
             ];
         });
 

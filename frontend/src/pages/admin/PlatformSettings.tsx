@@ -10,6 +10,7 @@ interface PlatformSettingsData {
   default_max_views: number
   video_threshold_seconds: number
   grace_period_days: number
+  platform_commission_percentage: number
   courses_page_heading?: string
   courses_page_description?: string
 }
@@ -22,6 +23,7 @@ export default function PlatformSettings() {
     default_max_views: 10,
     video_threshold_seconds: 300,
     grace_period_days: 7,
+    platform_commission_percentage: 0,
     courses_page_heading: 'كورسات منصة خطوتك',
     courses_page_description: 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
   })
@@ -41,6 +43,7 @@ export default function PlatformSettings() {
           default_max_views: parseInt(res.data.default_max_views) || 10,
           video_threshold_seconds: parseInt(res.data.video_threshold_seconds) || 300,
           grace_period_days: res.data.grace_period_days !== undefined && res.data.grace_period_days !== null ? parseInt(res.data.grace_period_days) : 7,
+          platform_commission_percentage: res.data.platform_commission_percentage !== undefined && res.data.platform_commission_percentage !== null ? parseFloat(res.data.platform_commission_percentage) : 0,
           courses_page_heading: res.data.courses_page_heading || 'كورسات منصة خطوتك',
           courses_page_description: res.data.courses_page_description || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم',
         })
@@ -212,18 +215,36 @@ export default function PlatformSettings() {
             نظام الاشتراكات وفترة السماح (Grace Period)
           </h2>
           
-          <div className="space-y-1">
-            <label className="block text-xs font-bold text-[var(--text-color)]">مدة فترة السماح للمعلمين بعد انتهاء الاشتراك (بالأيام):</label>
-            <input
-              type="number"
-              min={0}
-              required
-              className="w-full px-4 py-3 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl text-sm focus:outline-none focus:border-brand-primary font-mono text-left"
-              value={settings.grace_period_days}
-              onChange={(e) => handleNumberChange('grace_period_days', e.target.value)}
-            />
-            <p className="text-[var(--text-secondary)] text-[10px] mt-1">عدد الأيام التي يمكن للمعلم خلالها الاستمرار في استخدام ميزات العرض فقط بعد انتهاء اشتراكه الفعلي قبل حظر خدماته تماماً.</p>
-          </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[var(--text-color)]">مدة فترة السماح للمعلمين بعد انتهاء الاشتراك (بالأيام):</label>
+              <input
+                type="number"
+                min={0}
+                required
+                className="w-full px-4 py-3 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl text-sm focus:outline-none focus:border-brand-primary font-mono text-left"
+                value={settings.grace_period_days}
+                onChange={(e) => handleNumberChange('grace_period_days', e.target.value)}
+              />
+              <p className="text-[var(--text-secondary)] text-[10px] mt-1">عدد الأيام التي يمكن للمعلم خلالها الاستمرار في استخدام ميزات العرض فقط بعد انتهاء اشتراكه الفعلي قبل حظر خدماته تماماً.</p>
+            </div>
+
+            <div className="space-y-1 pt-4 border-t border-[var(--border-color)]">
+              <label className="block text-xs font-bold text-[var(--text-color)]">نسبة عمولة المنصة الافتراضية على المبيعات (%):</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.01"
+                required
+                className="w-full px-4 py-3 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl text-sm focus:outline-none focus:border-brand-primary font-mono text-left"
+                value={settings.platform_commission_percentage}
+                onChange={(e) => {
+                  const val = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
+                  setSettings((prev) => ({ ...prev, platform_commission_percentage: val }))
+                }}
+              />
+              <p className="text-[var(--text-secondary)] text-[10px] mt-1">تُستخدم هذه النسبة من قاعدة البيانات لحساب نصيب المنصة ونصيب المعلم من المبلغ المدفوع فعلياً في كل عملية بيع (من 0% إلى 100%).</p>
+            </div>
         </div>
 
         {/* Group 4: Courses Page Content */}

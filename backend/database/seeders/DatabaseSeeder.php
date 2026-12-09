@@ -75,12 +75,12 @@ class DatabaseSeeder extends Seeder
                 'password' => Hash::make('password'),
                 'role' => 'admin',
                 'phone' => '01011112222',
-                'status' => 'active',
                 'is_super' => true,
                 'is_super_admin' => true,
                 'permissions' => array_keys((require base_path('config/permissions.php'))['permissions'] ?? []),
             ]
         );
+        \App\Services\UserApprovalService::setApprovalStatus($admin, 'approved');
 
         // 2. Seed Teachers
         $teacher = User::firstOrCreate(
@@ -95,9 +95,9 @@ class DatabaseSeeder extends Seeder
                 'experience' => 'خبرة 12 عاماً في تدريس الكيمياء للمرحلة الثانوية.',
                 'bio' => 'مدرس أول كيمياء للثانوية العامة، أسلوب مبسط وشرح شامل لكل جزئيات المنهج مع تدريبات أسبوعية.',
                 'must_change_password' => false,
-                'status' => 'active',
             ]
         );
+        \App\Services\UserApprovalService::setApprovalStatus($teacher, 'approved');
 
         // Assign Starter subscription to mohamed@teacher.com if not exists
         if (\DB::table('teacher_subscriptions')->where('teacher_id', $teacher->id)->count() === 0) {
@@ -127,9 +127,9 @@ class DatabaseSeeder extends Seeder
                 'experience' => 'خبرة 10 سنوات في الفيزياء العامة والخاصة.',
                 'bio' => 'فيزياء الثانوية العامة بأسلوب عملي تفاعلي لحل أصعب المسائل.',
                 'must_change_password' => false,
-                'status' => 'active',
             ]
         );
+        \App\Services\UserApprovalService::setApprovalStatus($teacher2, 'approved');
 
         // Assign Starter subscription to khaled@teacher.com if not exists
         if (\DB::table('teacher_subscriptions')->where('teacher_id', $teacher2->id)->count() === 0) {
@@ -155,9 +155,9 @@ class DatabaseSeeder extends Seeder
                 'password' => Hash::make('password'),
                 'role' => 'student',
                 'phone' => '01234567890',
-                'status' => 'active',
             ]
         );
+        \App\Services\UserApprovalService::setApprovalStatus($student, 'approved');
 
         // Create student wallet with initial balance if not exists
         Wallet::firstOrCreate(

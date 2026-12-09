@@ -181,7 +181,8 @@ class PublicController extends Controller
     {
         $teachingMode = $request->input('teaching_mode');
         $category = $request->input('category');
-        $cacheKey = 'public_teachers_list_' . ($teachingMode ?: 'all') . '_' . ($category ?: 'all');
+        $cacheVersion = (int) \Cache::get('public_teachers_cache_version', 1);
+        $cacheKey = 'public_teachers_list_v' . $cacheVersion . '_' . ($teachingMode ?: 'all') . '_' . ($category ?: 'all');
 
         $teachers = \Cache::remember($cacheKey, 300, function() use ($teachingMode, $category) {
             $query = User::where('role', 'teacher')

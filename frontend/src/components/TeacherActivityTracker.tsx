@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import API from '../services/api'
+import { postApprovalPath } from '../utils/teacherRouting'
 
 // Helper to determine human-readable page and action from route
 function getPageAndActionFromPath(pathname: string): { page: string; action: string } {
@@ -35,7 +36,7 @@ function getPageAndActionFromPath(pathname: string): { page: string; action: str
   if (pathname.startsWith('/teacher/revenue')) {
     return { page: 'التقارير المالية', action: 'استعراض تقارير الأرباح والمبيعات' }
   }
-  if (pathname.startsWith('/teacher/subscription') || pathname.startsWith('/teacher/plans')) {
+  if (pathname.startsWith('/teacher/subscription') || pathname.startsWith(postApprovalPath())) {
     return { page: 'الاشتراك والباقات', action: 'متابعة تفاصيل خطة المعلم' }
   }
   return {

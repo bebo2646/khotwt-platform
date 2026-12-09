@@ -14,6 +14,7 @@ use App\Http\Controllers\StudentActivityController;
 use App\Http\Controllers\TeacherActivityController;
 use App\Http\Controllers\SecurityMonitoringController;
 use App\Http\Controllers\ExamVisibilityController;
+use App\Http\Controllers\AdminTeacherApprovalController;
 
 /*
 |--------------------------------------------------------------------------
@@ -42,9 +43,11 @@ Route::get('/academic-subjects', [TaxonomyController::class, 'getAcademicSubject
 Route::get('/filter/subjects', [PublicController::class, 'filterSubjects']);
 Route::get('/filter/teachers', [PublicController::class, 'filterTeachers']);
 Route::get('/config', [PublicController::class, 'config']);
+Route::get('/subscription-plans', [SubscriptionController::class, 'listPlansPublic']);
 
 // Authentication
 Route::post('/register', [AuthController::class, 'register']);
+Route::post('/teacher/register', [AuthController::class, 'registerTeacher']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/auth/delete-rejected-account', [AuthController::class, 'deleteRejectedAccount']);
 
@@ -72,7 +75,6 @@ Route::middleware(['auth:sanctum', 'verify_session'])->group(function () {
     Route::get('/auth/check-session', [AuthController::class, 'checkSession']);
     Route::post('/change-password', [AuthController::class, 'changePassword']);
     Route::post('/upload', [UploadController::class, 'upload']);
-    Route::get('/subscription-plans', [SubscriptionController::class, 'listPlansPublic']);
 
     // Telegram Account Management
     Route::post('/telegram/link-token', [\App\Http\Controllers\TelegramAccountController::class, 'generateLinkToken']);
@@ -117,6 +119,7 @@ Route::middleware(['auth:sanctum', 'verify_session'])->group(function () {
             Route::post('/exams/{exam}/purchase', [StudentController::class, 'purchaseExam']);
             Route::get('/student/results', [StudentController::class, 'examResults']);
             Route::post('/student/profile/update', [StudentController::class, 'updateProfile']);
+            Route::post('/student/profile/stage', [StudentController::class, 'updateStage']);
 
             // Standalone Monthly Exams Student Actions
             Route::post('/monthly-exams/{id}/purchase', [MonthlyExamsController::class, 'purchase']);
@@ -173,6 +176,7 @@ Route::middleware(['auth:sanctum', 'verify_session'])->group(function () {
 
             // Teacher Subscription routes (always accessible)
             Route::get('/teacher/subscription', [SubscriptionController::class, 'getTeacherSubscriptionSelf']);
+            Route::post('/teacher/subscription/pay', [SubscriptionController::class, 'payTeacherSubscriptionSelf']);
             Route::post('/teacher/subscription/upgrade-request', [SubscriptionController::class, 'requestUpgradeSelf']);
             Route::get('/teacher/activation-code-packages', [SubscriptionController::class, 'listActivationCodePackagesPublic']);
             Route::get('/teacher/storage-packages', [SubscriptionController::class, 'listStoragePackagesPublic']);
@@ -279,6 +283,12 @@ Route::middleware(['auth:sanctum', 'verify_session'])->group(function () {
                 Route::post('/admin/teachers/{teacher}/reset-password', [AdminController::class, 'resetTeacherPassword']);
                 Route::delete('/admin/teachers/{id}', [AdminController::class, 'deleteTeacher']);
                 Route::post('/admin/bulk/teachers', [AdminController::class, 'bulkDeleteTeachers']);
+
+                // Teacher Registration Approval Requests & Audit Log
+                Route::get('/admin/teacher-requests', [AdminTeacherApprovalController::class, 'index']);
+                Route::get('/admin/teacher-requests/count', [AdminTeacherApprovalController::class, 'count']);
+                Route::post('/admin/teacher-requests/{id}/approve', [AdminTeacherApprovalController::class, 'approve']);
+                Route::post('/admin/teacher-requests/{id}/reject', [AdminTeacherApprovalController::class, 'reject']);
             });
 
             // Platform Presence Monitoring (Unified Online Users)

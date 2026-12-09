@@ -190,7 +190,7 @@ class MonthlyExamsController extends Controller
             ]);
 
             // Create purchase record
-            ExamPurchase::create([
+            $examPurchase = ExamPurchase::create([
                 'student_id' => $user->id,
                 'exam_id' => $exam->id,
                 'purchased_at' => Carbon::now(),
@@ -211,20 +211,33 @@ class MonthlyExamsController extends Controller
                 ]
             );
 
-            // Teacher revenue split if teacher assigned
-            if ($exam->teacher_id && (float)$exam->price > 0) {
-                $teacherPercentage = 0.80; // 80% to teacher, 20% platform
-                $teacherShare = round((float)$exam->price * $teacherPercentage, 2);
-                $platformShare = round((float)$exam->price - $teacherShare, 2);
+            // Revenue split strictly from amount_paid in piasters using platform_settings commission
+            $amountPaid = max(0.0, (float) $exam->price);
+            $amountPiasters = (int) round($amountPaid * 100);
+            if ($amountPiasters > 0) {
+                if ($exam->teacher_id) {
+                    $commissionRate = \App\Services\MoneyLedgerService::resolveCommissionRate((int) $exam->teacher_id);
+                    $platformPiasters = (int) round($amountPiasters * ($commissionRate / 100));
+                    $teacherPiasters = $amountPiasters - $platformPiasters;
+                } else {
+                    $commissionRate = 100.0;
+                    $platformPiasters = $amountPiasters;
+                    $teacherPiasters = 0;
+                }
 
-                TeacherEarning::create([
-                    'teacher_id' => $exam->teacher_id,
-                    'student_id' => $user->id,
-                    'exam_id' => $exam->id,
-                    'amount' => $teacherShare,
-                    'source' => 'monthly_exam',
-                    'description' => 'شراء امتحان شهري: ' . $exam->title,
-                ]);
+                $teacherShare = round($teacherPiasters / 100, 2);
+                $platformShare = round($platformPiasters / 100, 2);
+
+                if ($exam->teacher_id) {
+                    TeacherEarning::create([
+                        'teacher_id' => $exam->teacher_id,
+                        'student_id' => $user->id,
+                        'exam_id' => $exam->id,
+                        'amount' => $teacherShare,
+                        'source' => 'monthly_exam',
+                        'description' => 'شراء امتحان شهري: ' . $exam->title,
+                    ]);
+                }
 
                 PlatformEarning::create([
                     'teacher_id' => $exam->teacher_id,
@@ -237,10 +250,10 @@ class MonthlyExamsController extends Controller
                 PaymentHistory::create([
                     'student_id' => $user->id,
                     'teacher_id' => $exam->teacher_id,
-                    'amount' => (float)$exam->price,
-                    'original_price' => (float)$exam->price,
+                    'amount' => $amountPaid,
+                    'original_price' => $amountPaid,
                     'discount_amount' => 0.00,
-                    'commission_rate' => 20.00,
+                    'commission_rate' => $commissionRate,
                     'course_id' => null,
                     'package_id' => null,
                     'lesson_id' => null,
@@ -248,6 +261,22 @@ class MonthlyExamsController extends Controller
                     'purchase_code_id' => null,
                     'payment_method' => 'wallet',
                     'status' => 'paid',
+                ]);
+
+                \App\Services\MoneyLedgerService::recordEvent([
+                    'event_type' => 'exam_sale',
+                    'amount_paid_piasters' => $amountPiasters,
+                    'teacher_share_piasters' => $teacherPiasters,
+                    'platform_share_piasters' => $platformPiasters,
+                    'commission_rate' => $commissionRate,
+                    'teacher_id' => $exam->teacher_id,
+                    'student_id' => $user->id,
+                    'exam_id' => $exam->id,
+                    'payment_method' => 'wallet',
+                    'source_table' => 'exam_purchases',
+                    'source_id' => $examPurchase->id,
+                    'description' => 'شراء امتحان شهري: ' . $exam->title,
+                    'occurred_at' => Carbon::now(),
                 ]);
             }
 

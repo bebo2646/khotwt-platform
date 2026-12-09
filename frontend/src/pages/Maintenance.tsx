@@ -86,7 +86,7 @@ export default function Maintenance() {
                 className="relative h-20 w-20 object-contain drop-shadow-[0_4px_10px_rgba(109,93,252,0.2)]" 
               />
             </div>
-            <h2 className="text-base font-black tracking-wide maintenance-brand-accent">خطوتك التعليمية</h2>
+            <h2 className="text-base font-black tracking-normal maintenance-brand-accent" style={{ letterSpacing: 'normal', wordSpacing: 'normal' }}>خطوتك التعليمية</h2>
           </div>
 
           {/* Indeterminate Loader bar with glowing effect */}

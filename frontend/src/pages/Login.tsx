@@ -19,6 +19,8 @@ import {
   Rocket
 } from 'lucide-react'
 import SEO from '../components/SEO'
+import { useSubmitGuard } from '../hooks/useSubmitGuard'
+import { postApprovalPath } from '../utils/teacherRouting'
 
 type LoginFormInputs = {
   identifier: string
@@ -30,7 +32,7 @@ export default function Login() {
   const location = useLocation()
   const loginUser = useAuthStore((state) => state.login)
   const [apiError, setApiError] = React.useState<string | null>(null)
-  const [submitting, setSubmitting] = React.useState(false)
+  const { submitting, run: runSubmit } = useSubmitGuard({ keyPrefix: 'login' })
   const [showPassword, setShowPassword] = React.useState(false)
   const [rememberMe, setRememberMe] = React.useState(false)
 
@@ -41,118 +43,132 @@ export default function Login() {
   } = useForm<LoginFormInputs>()
 
   const onSubmit = async (data: LoginFormInputs) => {
-    setApiError(null)
-    setSubmitting(true)
-    try {
-      const payload = {
-        identifier: (data.identifier || '').trim(),
-        password: data.password,
-      }
-      const res = await API.post('/login', payload)
-      if (import.meta.env.DEV) {
-        console.log('[Login Response]:', res.data)
-      }
-      const { token, session_token } = res.data
-      
-      // Store token immediately so Axios interceptor uses it for the next call
-      localStorage.setItem('auth_token', token)
-      localStorage.setItem('elm_token', token)
-      if (session_token) {
-        localStorage.setItem('session_token', session_token)
-        localStorage.setItem('elm_session_token', session_token)
-      }
+    await runSubmit(async (idempotencyKey) => {
+      setApiError(null)
+      try {
+        const payload = {
+          identifier: (data.identifier || '').trim(),
+          password: data.password,
+        }
+        const res = await API.post('/login', payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        if (import.meta.env.DEV) {
+          console.log('[Login Response]:', res.data)
+        }
+        const { token, session_token } = res.data
+        
+        // Store token immediately so Axios interceptor uses it for the next call
+        localStorage.setItem('auth_token', token)
+        localStorage.setItem('elm_token', token)
+        if (session_token) {
+          localStorage.setItem('session_token', session_token)
+          localStorage.setItem('elm_session_token', session_token)
+        }
 
-      // Verify/refetch fresh user profile from GET /api/me
-      const profileRes = await API.get('/me')
-      if (import.meta.env.DEV) {
-        console.log('[Me Response on Login]:', profileRes.data)
-      }
-      const freshUser = profileRes.data.user || profileRes.data.data || profileRes.data
+        // Verify/refetch fresh user profile from GET /api/me
+        const profileRes = await API.get('/me')
+        if (import.meta.env.DEV) {
+          console.log('[Me Response on Login]:', profileRes.data)
+        }
+        const freshUser = profileRes.data.user || profileRes.data.data || profileRes.data
 
-      // Check maintenance status after successful authentication
-      const configData = await useConfigStore.getState().fetchConfig(true)
-      if (configData && configData.maintenance) {
-        if (freshUser.role !== 'admin' && !freshUser.is_super_admin && !freshUser.is_super) {
-          try {
-            await API.post('/logout')
-          } catch (logoutErr) {
-            console.error('Logout failed during login maintenance redirect', logoutErr)
+        // Check maintenance status after successful authentication
+        const configData = await useConfigStore.getState().fetchConfig(true)
+        if (configData && configData.maintenance) {
+          if (freshUser.role !== 'admin' && !freshUser.is_super_admin && !freshUser.is_super) {
+            try {
+              await API.post('/logout')
+            } catch (logoutErr) {
+              console.error('Logout failed during login maintenance redirect', logoutErr)
+            }
+
+            const authStore = useAuthStore.getState()
+            authStore.logout()
+
+            sessionStorage.setItem('maintenance_message', configData.maintenance_message || '')
+            sessionStorage.setItem('maintenance_eta', configData.maintenance_eta || '')
+
+            window.location.href = '/maintenance'
+            return
           }
+        }
 
-          const authStore = useAuthStore.getState()
-          authStore.logout()
+        loginUser(freshUser, token, session_token)
+        
+        if (rememberMe) {
+          localStorage.setItem('elm_remembered_identifier', data.identifier)
+          localStorage.setItem('elm_remembered_email', data.identifier)
+        } else {
+          localStorage.removeItem('elm_remembered_identifier')
+          localStorage.removeItem('elm_remembered_email')
+        }
 
-          sessionStorage.setItem('maintenance_message', configData.maintenance_message || '')
-          sessionStorage.setItem('maintenance_eta', configData.maintenance_eta || '')
-
-          window.location.href = '/maintenance'
+        // If user must change password, redirect to change password
+        if (freshUser.must_change_password) {
+          navigate('/change-password', { replace: true })
+        } else {
+          if (freshUser.role === 'admin') {
+            const hasPerm = (perm: string) => freshUser.permissions && freshUser.permissions.includes(perm)
+            const target = freshUser.is_super_admin || freshUser.is_super
+              ? '/admin/dashboard'
+              : (hasPerm('teachers.manage') ? '/admin/teachers'
+              : hasPerm('students.manage') ? '/admin/students'
+              : hasPerm('courses.manage') ? '/admin/courses'
+              : hasPerm('coupons.manage') ? '/admin/codes'
+              : hasPerm('reports.view') ? '/admin/reports'
+              : hasPerm('admins.manage') ? '/admin/manage'
+              : '/admin/dashboard')
+            navigate(target, { replace: true })
+          } else if (freshUser.role === 'teacher') {
+            if (freshUser.approval_status === 'pending') {
+              useAuthStore.getState().logout()
+              navigate('/pending-approval?role=teacher', { replace: true })
+            } else if (freshUser.approval_status === 'rejected') {
+              const reason = freshUser.rejection_reason || 'لا يوجد سبب محدد'
+              useAuthStore.getState().logout()
+              navigate(`/rejected-account?role=teacher&reason=${encodeURIComponent(reason)}`, { replace: true })
+            } else if (freshUser.has_active_subscription === false) {
+              navigate(postApprovalPath(freshUser), { replace: true })
+            } else {
+              navigate('/teacher/dashboard', { replace: true })
+            }
+          } else {
+            navigate('/student/dashboard', { replace: true })
+          }
+        }
+      } catch (err: any) {
+        console.error(err)
+        if (err.response && err.response.data && err.response.data.approval_status === 'pending') {
+          const roleParam = err.response.data.role === 'teacher' ? '?role=teacher' : ''
+          navigate(`/pending-approval${roleParam}`, { replace: true })
           return
         }
-      }
-
-      loginUser(freshUser, token, session_token)
-      
-      if (rememberMe) {
-        localStorage.setItem('elm_remembered_identifier', data.identifier)
-        localStorage.setItem('elm_remembered_email', data.identifier)
-      } else {
-        localStorage.removeItem('elm_remembered_identifier')
-        localStorage.removeItem('elm_remembered_email')
-      }
-
-      // If user must change password, redirect to change password
-      if (freshUser.must_change_password) {
-        navigate('/change-password', { replace: true })
-      } else {
-        if (freshUser.role === 'admin') {
-          const hasPerm = (perm: string) => freshUser.permissions && freshUser.permissions.includes(perm)
-          const target = freshUser.is_super_admin || freshUser.is_super
-            ? '/admin/dashboard'
-            : (hasPerm('teachers.manage') ? '/admin/teachers'
-            : hasPerm('students.manage') ? '/admin/students'
-            : hasPerm('courses.manage') ? '/admin/courses'
-            : hasPerm('coupons.manage') ? '/admin/codes'
-            : hasPerm('reports.view') ? '/admin/reports'
-            : hasPerm('admins.manage') ? '/admin/manage'
-            : '/admin/dashboard')
-          navigate(target, { replace: true })
-        } else if (freshUser.role === 'teacher') {
-          navigate('/teacher/dashboard', { replace: true })
-        } else {
-          navigate('/student/dashboard', { replace: true })
+        if (err.response && err.response.data && err.response.data.approval_status === 'rejected') {
+          const reason = err.response.data.rejection_reason || 'لا يوجد سبب محدد'
+          const identifier = data.identifier
+          const roleVal = err.response.data.role || 'student'
+          navigate(`/rejected-account?reason=${encodeURIComponent(reason)}&email=${encodeURIComponent(identifier)}&role=${encodeURIComponent(roleVal)}`, { replace: true })
+          return
         }
-      }
-    } catch (err: any) {
-      console.error(err)
-      if (err.response && err.response.data && err.response.data.status === 'pending') {
-        navigate('/pending-approval', { replace: true })
-        return
-      }
-      if (err.response && err.response.data && err.response.data.status === 'rejected') {
-        const reason = err.response.data.rejection_reason || 'لا يوجد سبب محدد'
-        const identifier = data.identifier
-        navigate(`/rejected-account?reason=${encodeURIComponent(reason)}&email=${encodeURIComponent(identifier)}`, { replace: true })
-        return
-      }
-      if (err.response?.data?.errors) {
-        const errorList = Object.values(err.response.data.errors).flat() as string[]
-        if (errorList.length > 0 && errorList[0]) {
-          setApiError(errorList[0])
-        } else if (err.response.data.message) {
+        if (err.response?.data?.errors) {
+          const errorList = Object.values(err.response.data.errors).flat() as string[]
+          if (errorList.length > 0 && errorList[0]) {
+            setApiError(errorList[0])
+          } else if (err.response.data.message) {
+            setApiError(err.response.data.message)
+          } else {
+            setApiError('حدث خطأ أثناء محاولة تسجيل الدخول.')
+          }
+        } else if (err.response?.data?.message) {
           setApiError(err.response.data.message)
+        } else if (err.message) {
+          setApiError(err.message)
         } else {
-          setApiError('حدث خطأ أثناء محاولة تسجيل الدخول.')
+          setApiError('حدث خطأ في الاتصال بالخادم. يرجى المحاولة لاحقاً.')
         }
-      } else if (err.response?.data?.message) {
-        setApiError(err.response.data.message)
-      } else if (err.message) {
-        setApiError(err.message)
-      } else {
-        setApiError('حدث خطأ في الاتصال بالخادم. يرجى المحاولة لاحقاً.')
       }
-    } finally {
-      setSubmitting(false)
-    }
+    })
   }
 
   React.useEffect(() => {

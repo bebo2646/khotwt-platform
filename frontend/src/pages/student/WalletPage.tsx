@@ -2,6 +2,8 @@ import React from 'react'
 import API from '../../services/api'
 import { useAuthStore } from '../../store/authStore'
 import { Wallet, KeyRound, ArrowDownLeft, ArrowUpRight, RefreshCw, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
+import { useSubmitGuard } from '../../hooks/useSubmitGuard'
+import { formatCurrencyEGP } from '../../utils/formatters'
 
 interface TransactionItem {
   id: number
@@ -20,7 +22,7 @@ export default function WalletPage() {
   
   // Redeem form states
   const [code, setCode] = React.useState('')
-  const [submitting, setSubmitting] = React.useState(false)
+  const { submitting, run: runRedeem } = useSubmitGuard({ keyPrefix: 'wallet_redeem' })
   const [error, setError] = React.useState<string | null>(null)
   const [success, setSuccess] = React.useState<string | null>(null)
 
@@ -72,31 +74,32 @@ export default function WalletPage() {
     e.preventDefault()
     if (!code.trim()) return
 
-    setSubmitting(true)
-    setError(null)
-    setSuccess(null)
-    
-    try {
-      const res = await API.post('/wallet/redeem', { code })
-      setSuccess(res.data.message)
-      setCode('')
+    await runRedeem(async (idempotencyKey) => {
+      setError(null)
+      setSuccess(null)
       
-      // Update balance
-      if (res.data.balance) {
-        setBalance(res.data.balance)
+      try {
+        const res = await API.post('/wallet/redeem', { code }, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        setSuccess(res.data.message)
+        setCode('')
+        
+        // Update balance
+        if (res.data.balance) {
+          setBalance(res.data.balance)
+        }
+        
+        fetchWallet()
+      } catch (err: any) {
+        console.error(err)
+        if (err.response && err.response.data && err.response.data.message) {
+          setError(err.response.data.message)
+        } else {
+          setError('كود الشحن المدخل غير صالح أو انتهت صلاحيته.')
+        }
       }
-      
-      fetchWallet()
-    } catch (err: any) {
-      console.error(err)
-      if (err.response && err.response.data && err.response.data.message) {
-        setError(err.response.data.message)
-      } else {
-        setError('كود الشحن المدخل غير صالح أو انتهت صلاحيته.')
-      }
-    } finally {
-      setSubmitting(false)
-    }
+    })
   }
 
   return (
@@ -122,8 +125,8 @@ export default function WalletPage() {
                 <span className="text-xs font-semibold text-emerald-100">الرصيد الحالي</span>
                 <Wallet className="h-6 w-6 text-emerald-100" />
               </div>
-              <div className="text-3xl font-black">
-                {balance} <span className="text-base font-medium">ج.م</span>
+              <div className="text-3xl font-black tabular-money">
+                {formatCurrencyEGP(balance)}
               </div>
             </div>
           </div>

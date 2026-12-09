@@ -3,6 +3,7 @@ import API from '../../services/api'
 import { FileDown, RefreshCw, BarChart2, DollarSign, BookOpen, AlertCircle, KeyRound } from 'lucide-react'
 import EmptyState from '../../components/EmptyState'
 import { useModalStore } from '../../store/modalStore'
+import { formatCurrencyEGP } from '../../utils/formatters'
 
 interface SalesLog {
   id: number
@@ -62,17 +63,24 @@ export default function ReportsPage() {
   const [walletAdjustments, setWalletAdjustments] = React.useState<WalletAdjustmentLog[]>([])
   const [codeUsages, setCodeUsages] = React.useState<CodeUsage[]>([])
   const [activeTab, setActiveTab] = React.useState<'sales' | 'refunds' | 'adjustments' | 'codes'>('sales')
+  const [range, setRange] = React.useState<string>('this_year')
+  const [totalRevenue, setTotalRevenue] = React.useState<number>(0)
+  const [teacherShareTotal, setTeacherShareTotal] = React.useState<number>(0)
+  const [platformShareTotal, setPlatformShareTotal] = React.useState<number>(0)
   const [loading, setLoading] = React.useState(true)
 
-  const fetchReports = async () => {
+  const fetchReports = React.useCallback(async (selectedRange = range) => {
     setLoading(true)
     try {
-      const res = await API.get('/admin/reports')
+      const res = await API.get('/admin/reports', { params: { range: selectedRange } })
       if (import.meta.env.DEV) {
         console.log('[Reports Response]:', res.data)
       }
       setSales(res.data.sales || [])
       setMonthlySales(res.data.monthly_sales || [])
+      setTotalRevenue(Number(res.data.total_revenue || 0))
+      setTeacherShareTotal(Number(res.data.teacher_share_total || 0))
+      setPlatformShareTotal(Number(res.data.platform_share_total || 0))
       setTeacherRevenue(res.data.teacher_revenue || [])
       setRefundLogs(res.data.refund_logs || [])
       setWalletAdjustments(res.data.wallet_adjustments || [])
@@ -83,11 +91,11 @@ export default function ReportsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [range])
 
   React.useEffect(() => {
-    fetchReports()
-  }, [])
+    fetchReports(range)
+  }, [range, fetchReports])
 
   const handleDownloadCSV = () => {
     if (sales.length === 0) return
@@ -116,10 +124,23 @@ export default function ReportsPage() {
           <p className="text-sm text-slate-400 font-light mt-1">تتبع إيرادات المنصة الإجمالية، ونسب توزيع أرباح المعلمين وسجل الفواتير</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={range}
+            onChange={(e) => setRange(e.target.value)}
+            className="bg-brand-card border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-color)] focus:outline-none focus:border-brand-primary"
+          >
+            <option value="all">جميع الفترات</option>
+            <option value="today">اليوم</option>
+            <option value="last_7_days">آخر 7 أيام</option>
+            <option value="last_30_days">آخر 30 يوماً</option>
+            <option value="this_month">هذا الشهر</option>
+            <option value="last_month">الشهر الماضي</option>
+            <option value="this_year">هذه السنة</option>
+          </select>
           <button
-            onClick={fetchReports}
-            className="p-2.5 bg-brand-card hover:bg-slate-800 border border-[var(--border-color)] rounded-xl text-slate-400 hover:text-slate-200"
+            onClick={() => fetchReports(range)}
+            className="p-2.5 bg-brand-card hover:bg-slate-800 border border-[var(--border-color)] rounded-xl text-slate-400 hover:text-slate-200 cursor-pointer"
           >
             <RefreshCw className="h-4.5 w-4.5" />
           </button>
@@ -130,6 +151,22 @@ export default function ReportsPage() {
           >
             <FileDown className="h-4.5 w-4.5" /> <span>تصدير المبيعات لـ CSV</span>
           </button>
+        </div>
+      </div>
+
+      {/* Unified Money Ledger Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-right" dir="rtl">
+        <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl">
+          <p className="text-xs text-[var(--text-muted)] font-bold">إجمالي المبيعات (دفتر الأستاذ الموحد)</p>
+          <p className="text-2xl font-black text-[var(--text-color)] mt-2 tabular-money">{formatCurrencyEGP(totalRevenue)}</p>
+        </div>
+        <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl">
+          <p className="text-xs text-[var(--text-muted)] font-bold">نصيب المعلمين</p>
+          <p className="text-2xl font-black text-emerald-400 mt-2 tabular-money">{formatCurrencyEGP(teacherShareTotal)}</p>
+        </div>
+        <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl">
+          <p className="text-xs text-[var(--text-muted)] font-bold">نصيب المنصة</p>
+          <p className="text-2xl font-black text-indigo-400 mt-2 tabular-money">{formatCurrencyEGP(platformShareTotal)}</p>
         </div>
       </div>
 

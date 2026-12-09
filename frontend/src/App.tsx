@@ -16,12 +16,14 @@ import { ThemeProvider } from './context/ThemeContext'
 import { useConfigStore } from './store/configStore'
 import ErrorBoundary from './components/ErrorBoundary'
 import ScrollToTop from './components/ScrollToTop'
+import { postApprovalPath } from './utils/teacherRouting'
 
 // Lazy-loaded auxiliary and layout components for optimal code-splitting
-const AdminLayout = React.lazy(() => import('./components/AdminLayout').then(m => ({ default: m.AdminLayout })))
 const ModalProvider = React.lazy(() => import('./components/ui/ConfirmModal').then(m => ({ default: m.ModalProvider })))
 const WhatsAppButton = React.lazy(() => import('./components/WhatsAppButton'))
 const PWAManager = React.lazy(() => import('./components/PWAManager'))
+// Role-gated admin bundle: only loaded when authenticated user has admin role
+const AdminRoutes = React.lazy(() => import('./routes/AdminRoutes'))
 
 
 // Public Pages (Lazy Loaded)
@@ -34,6 +36,8 @@ const MonthlyExams = React.lazy(() => import('./pages/MonthlyExams'))
 const Departments = React.lazy(() => import('./pages/Departments'))
 const DepartmentDetail = React.lazy(() => import('./pages/DepartmentDetail'))
 const Teachers = React.lazy(() => import('./pages/Teachers'))
+const TeacherLanding = React.lazy(() => import('./pages/TeacherLanding'))
+const TeacherRegister = React.lazy(() => import('./pages/TeacherRegister'))
 const TeacherProfile = React.lazy(() => import('./pages/TeacherProfile'))
 const ChangePassword = React.lazy(() => import('./pages/ChangePassword'))
 const ResetPassword = React.lazy(() => import('./pages/ResetPassword'))
@@ -68,42 +72,36 @@ const TeacherSubscriptionPage = React.lazy(() => import('./pages/teacher/Subscri
 const TeacherPlansPage = React.lazy(() => import('./pages/teacher/Plans'))
 const TeacherVideosManager = React.lazy(() => import('./pages/teacher/VideosManager'))
 const ManageBundles = React.lazy(() => import('./pages/teacher/ManageBundles'))
+const TeacherMonthlyExams = React.lazy(() => import('./pages/admin/MonthlyExamsManagement'))
 
-// Admin Pages (Lazy Loaded)
-const AdminDashboard = React.lazy(() => import('./pages/admin/Dashboard'))
-const AdminTeachersList = React.lazy(() => import('./pages/admin/TeachersList'))
-const AdminCreateTeacher = React.lazy(() => import('./pages/admin/CreateTeacher'))
-const AdminStudentsList = React.lazy(() => import('./pages/admin/StudentsList'))
-const StudentActivity = React.lazy(() => import('./pages/admin/StudentActivity'))
-const TeacherActivity = React.lazy(() => import('./pages/admin/TeacherActivity'))
-const AdminCoursesList = React.lazy(() => import('./pages/admin/CoursesList'))
-const MonthlyExamsManagement = React.lazy(() => import('./pages/admin/MonthlyExamsManagement'))
-const PurchaseCodes = React.lazy(() => import('./pages/admin/PurchaseCodes'))
-const ReportsPage = React.lazy(() => import('./pages/admin/ReportsPage'))
-const AdminFinancialAnalytics = React.lazy(() => import('./pages/admin/FinancialAnalytics'))
-const AdminManagement = React.lazy(() => import('./pages/admin/AdminManagement'))
-const AdminTeacherSubscription = React.lazy(() => import('./pages/admin/TeacherSubscription'))
-const AdminNotifications = React.lazy(() => import('./pages/admin/Notifications'))
-const AdminSubscriptionRequests = React.lazy(() => import('./pages/admin/SubscriptionRequests'))
-const AdminSubscriptionPlans = React.lazy(() => import('./pages/admin/SubscriptionPlans'))
-const AdminBunnyDashboard = React.lazy(() => import('./pages/admin/BunnyDashboard'))
-const AdminPayouts = React.lazy(() => import('./pages/admin/Payouts'))
-const PendingStudents = React.lazy(() => import('./pages/admin/PendingStudents'))
-const PlatformSettings = React.lazy(() => import('./pages/admin/PlatformSettings'))
-const AdminTaxonomyManagement = React.lazy(() => import('./pages/admin/TaxonomyManagement'))
-const AdminSecurityMonitoring = React.lazy(() => import('./pages/admin/SecurityMonitoring'))
+// Role-gated Admin Route wrapper: renders identical 404 page without loading admin bundle for guests/non-admins
+function AdminRouteGate() {
+  const isLoggedIn = useAuthStore((state) => state.isLoggedIn)
+  const user = useAuthStore((state) => state.user)
+  const isAdmin = Boolean(isLoggedIn && user && (user.role === 'admin' || user.is_super_admin || user.is_super))
+
+  if (!isAdmin) {
+    return (
+      <Layout>
+        <NotFound />
+      </Layout>
+    )
+  }
+
+  return <AdminRoutes />
+}
 
 // Main Layout Wrapper
 function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen w-full pt-[92px] bg-[var(--bg-color)] text-[var(--text-color)] relative selection:bg-[#6D5DFC]/30 selection:text-white transition-colors duration-200">
+    <div className="flex flex-col min-h-screen w-full max-w-full overflow-x-hidden pt-[92px] bg-[var(--bg-color)] text-[var(--text-color)] relative selection:bg-[#6D5DFC]/30 selection:text-white transition-colors duration-200">
       {/* Fixed Ambient Blurred Background Orbs */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10" aria-hidden="true">
         <div className="absolute -top-[10%] -right-[5%] w-[600px] h-[600px] rounded-full bg-[var(--primary-color)] opacity-20 blur-[130px]" />
         <div className="absolute top-[40%] -left-[10%] w-[500px] h-[500px] rounded-full bg-[var(--accent-color)] opacity-15 blur-[140px]" />
       </div>
       <Navbar />
-      <main className="flex-grow w-full">
+      <main className="flex-grow w-full max-w-full min-w-0 overflow-x-hidden">
         {children}
       </main>
       <Footer />
@@ -127,8 +125,8 @@ function App() {
         maintenance_eta: ''
       })
       setIsMaintenanceOn(false)
+      await useConfigStore.getState().fetchConfig(true)
       useModalStore.getState().showToast('تم إلغاء تفعيل وضع الصيانة بنجاح.', 'success')
-      window.location.reload()
     } catch (err) {
       console.error('Error disabling maintenance from banner', err)
       useModalStore.getState().showToast('فشل إلغاء تفعيل وضع الصيانة.', 'error')
@@ -383,6 +381,10 @@ function App() {
         <Route path="/exams" element={<Layout><MonthlyExams /></Layout>} />
         <Route path="/monthly-exams" element={<Layout><MonthlyExams /></Layout>} />
         <Route path="/teachers" element={<Layout><Teachers /></Layout>} />
+        {/* Public Teacher Landing, Registration & Plans (must come BEFORE /teacher/:id) */}
+        <Route path="/teacher" element={<Layout><TeacherLanding /></Layout>} />
+        <Route path="/teacher/register" element={<Layout><TeacherRegister /></Layout>} />
+        <Route path={postApprovalPath()} element={<Layout><TeacherPlansPage /></Layout>} />
         <Route path="/teacher/:id" element={<Layout><TeacherProfile /></Layout>} />
         <Route path="/teachers/:id" element={<Layout><TeacherProfile /></Layout>} />
         <Route path="/stages/:gradeId" element={<Layout><Courses /></Layout>} />
@@ -477,11 +479,6 @@ function App() {
         {/* ==========================================================================
             Teacher Protected Scope Routes
             ========================================================================== */}
-        <Route path="/teacher" element={
-          <ProtectedRoute allowedRoles={['teacher']}>
-            <Layout><TeacherDashboard /></Layout>
-          </ProtectedRoute>
-        } />
         <Route path="/teacher/dashboard" element={
           <ProtectedRoute allowedRoles={['teacher']}>
             <Layout><TeacherDashboard /></Layout>
@@ -490,11 +487,6 @@ function App() {
         <Route path="/teacher/subscription" element={
           <ProtectedRoute allowedRoles={['teacher']}>
             <Layout><TeacherSubscriptionPage /></Layout>
-          </ProtectedRoute>
-        } />
-        <Route path="/teacher/plans" element={
-          <ProtectedRoute allowedRoles={['teacher']}>
-            <Layout><TeacherPlansPage /></Layout>
           </ProtectedRoute>
         } />
         <Route path="/teacher/courses" element={
@@ -534,12 +526,12 @@ function App() {
         } />
         <Route path="/teacher/monthly-exams" element={
           <ProtectedRoute allowedRoles={['teacher']}>
-            <Layout><MonthlyExamsManagement /></Layout>
+            <Layout><TeacherMonthlyExams /></Layout>
           </ProtectedRoute>
         } />
         <Route path="/teacher/monthly-exams/:examId/attempts" element={
           <ProtectedRoute allowedRoles={['teacher']}>
-            <Layout><MonthlyExamsManagement /></Layout>
+            <Layout><TeacherMonthlyExams /></Layout>
           </ProtectedRoute>
         } />
         <Route path="/teacher/videos" element={
@@ -549,128 +541,10 @@ function App() {
         } />
 
         {/* ==========================================================================
-            Admin Protected Scope Routes
+            Administrator Scope (Role-Gated Code Split -> 404 NotFound for non-admins)
             ========================================================================== */}
-        <Route path="/admin" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="dashboard.view">
-            <AdminLayout><AdminDashboard /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/dashboard" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="dashboard.view">
-            <AdminLayout><AdminDashboard /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/teachers" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="teachers.manage">
-            <AdminLayout><AdminTeachersList /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/teachers/create" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="teachers.manage">
-            <AdminLayout><AdminCreateTeacher /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/teachers/:id/subscription" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="teacher_subscriptions.manage">
-            <AdminLayout><AdminTeacherSubscription /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/notifications" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="notifications.send">
-            <AdminLayout><AdminNotifications /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/subscriptions/requests" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="subscription_requests.manage">
-            <AdminLayout><AdminSubscriptionRequests /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/subscription-plans" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="subscription_plans.manage">
-            <AdminLayout><AdminSubscriptionPlans /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/payouts" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="payouts.manage">
-            <AdminLayout><AdminPayouts /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/students" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="students.manage">
-            <AdminLayout><AdminStudentsList /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/student-activity" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="student_activity.view,students.manage">
-            <AdminLayout><StudentActivity /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/teacher-activity" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="teacher_activity.view,teachers.manage">
-            <AdminLayout><TeacherActivity /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/security" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="admins.manage">
-            <AdminLayout><AdminSecurityMonitoring /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/courses" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="courses.manage">
-            <AdminLayout><AdminCoursesList /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/monthly-exams" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="exams.manage">
-            <AdminLayout><MonthlyExamsManagement /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/monthly-exams/:examId/attempts" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="exams.manage">
-            <AdminLayout><MonthlyExamsManagement /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/codes" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="coupons.manage">
-            <AdminLayout><PurchaseCodes /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/reports" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="reports.view">
-            <AdminLayout><ReportsPage /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/financial" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="reports.view">
-            <AdminLayout><AdminFinancialAnalytics /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/bunny" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="bunny.view">
-            <AdminLayout><AdminBunnyDashboard /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/manage" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="admins.manage">
-            <AdminLayout><AdminManagement /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/students/pending" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="students.pending">
-            <AdminLayout><PendingStudents /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/settings" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="settings.manage">
-            <AdminLayout><PlatformSettings /></AdminLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/admin/taxonomy" element={
-          <ProtectedRoute allowedRoles={['admin']} requiredPermission="settings.manage">
-            <AdminLayout><AdminTaxonomyManagement /></AdminLayout>
-          </ProtectedRoute>
-        } />
+        <Route path="/admin/*" element={<AdminRouteGate />} />
+        <Route path="/admin" element={<AdminRouteGate />} />
 
         {/* Fallback Catch-all */}
         <Route path="/500" element={<Layout><ServerError /></Layout>} />

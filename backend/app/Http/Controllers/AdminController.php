@@ -42,57 +42,77 @@ class AdminController extends Controller
         $totalCourses = Course::count();
         $totalEnrollments = Enrollment::count();
 
-        // Gross, Refunded, and Net Revenue calculation from transactions
-        $grossRevenue = (float) WalletTransaction::where('type', 'purchase')->sum('amount');
-        $refundedRevenue = (float) WalletTransaction::where('type', 'refund')->sum('amount');
-        $netRevenue = $grossRevenue - $refundedRevenue;
+        // Revenue calculations strictly from money_ledger (courses + exams + student-code redemptions + packages + lessons)
+        $contentTypes = \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES;
+        $grossRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->where('amount_paid_piasters', '>', 0)->sum('amount_paid_piasters')) / 100, 2);
+        $refundedRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'refund')->sum('amount_paid_piasters')) / 100, 2);
+        $netRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('amount_paid_piasters')) / 100, 2);
 
-        $grossMonthlyRevenue = (float) WalletTransaction::where('type', 'purchase')
-            ->whereYear('created_at', Carbon::now()->year)
-            ->whereMonth('created_at', Carbon::now()->month)
-            ->sum('amount');
-        $refundedMonthlyRevenue = (float) WalletTransaction::where('type', 'refund')
-            ->whereYear('created_at', Carbon::now()->year)
-            ->whereMonth('created_at', Carbon::now()->month)
-            ->sum('amount');
-        $netMonthlyRevenue = $grossMonthlyRevenue - $refundedMonthlyRevenue;
+        $examRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'exam_sale')->sum('amount_paid_piasters')) / 100, 2);
+        $studentCodeRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'student_code_redemption')->sum('amount_paid_piasters')) / 100, 2);
+        $courseRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'course_sale')->sum('amount_paid_piasters')) / 100, 2);
 
-        // Recent transactions
-        $recentTransactions = WalletTransaction::with('wallet.student')
-            ->latest()
+        $grossMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->where('amount_paid_piasters', '>', 0)
+            ->whereYear('occurred_at', Carbon::now()->year)
+            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $refundedMonthlyRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'refund')
+            ->whereYear('occurred_at', Carbon::now()->year)
+            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $netMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereYear('occurred_at', Carbon::now()->year)
+            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->sum('amount_paid_piasters')) / 100, 2);
+
+        // Recent transactions from money_ledger
+        $recentTransactions = \App\Models\MoneyLedger::with(['student:id,name', 'teacher:id,name'])
+            ->whereIn('event_type', $contentTypes)
+            ->orderByDesc('occurred_at')
             ->take(10)
-            ->get();
+            ->get()
+            ->map(fn ($row) => [
+                'id' => $row->id,
+                'type' => $row->event_type,
+                'amount' => (float) $row->amount_paid,
+                'teacher_share' => (float) $row->teacher_share,
+                'platform_share' => (float) $row->platform_share,
+                'description' => $row->description ?: $row->event_type,
+                'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
+                'wallet' => ['student' => ['name' => $row->student?->name ?? 'طالب']],
+            ]);
 
-        // Monthly sales for chart (NET sales)
+        // Monthly sales for chart (NET sales from money_ledger)
         $monthExpr = config('database.default') === 'sqlite'
-            ? "strftime('%Y-%m', created_at) as month"
-            : "TO_CHAR(created_at, 'YYYY-MM') as month";
+            ? "strftime('%Y-%m', occurred_at) as month"
+            : "TO_CHAR(occurred_at, 'YYYY-MM') as month";
 
-        $monthlyChart = WalletTransaction::whereIn('type', ['purchase', 'refund'])
+        $monthlyChart = \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
             ->select(
-                DB::raw("COALESCE(SUM(CASE WHEN type = 'purchase' THEN amount ELSE -amount END), 0) as total"),
+                DB::raw('COALESCE(SUM(amount_paid), 0) as total'),
                 DB::raw($monthExpr)
             )
             ->groupBy('month')
             ->orderBy('month', 'asc')
             ->get();
 
-        // Calculate Teacher Subscription Revenue Metrics
-        $subLifetimeRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Paid')->sum('amount');
-        $subCurrentMonthRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Paid')
-            ->whereYear('payment_date', Carbon::now()->year)
-            ->whereMonth('payment_date', Carbon::now()->month)
-            ->sum('amount');
-        $subPreviousMonthRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Paid')
-            ->whereYear('payment_date', Carbon::now()->subMonth()->year)
-            ->whereMonth('payment_date', Carbon::now()->subMonth()->month)
-            ->sum('amount');
-        $subTodayRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Paid')
-            ->whereDate('payment_date', Carbon::today())
-            ->sum('amount');
-        $subPendingRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Pending')->sum('amount');
+        // Calculate Teacher Subscription Revenue Metrics from money_ledger
+        $subLifetimeRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')->sum('amount_paid_piasters')) / 100, 2);
+        $subCurrentMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereYear('occurred_at', Carbon::now()->year)
+            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $subPreviousMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereYear('occurred_at', Carbon::now()->subMonth()->year)
+            ->whereMonth('occurred_at', Carbon::now()->subMonth()->month)
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $subTodayRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereDate('occurred_at', Carbon::today())
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $subPendingRevenue = round(((int) \App\Models\SubscriptionInvoice::where('status', 'Pending')->sum('due_amount_piasters')) / 100, 2);
         $subRefundedRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Refunded')->sum('amount');
-        
+
         $subGrowth = 0.0;
         if ($subPreviousMonthRevenue > 0) {
             $subGrowth = (($subCurrentMonthRevenue - $subPreviousMonthRevenue) / $subPreviousMonthRevenue) * 100;
@@ -100,21 +120,24 @@ class AdminController extends Controller
             $subGrowth = 100.0;
         }
 
-        // Platform Commission Calculations
-        $commissionLifetime = (float) \App\Models\PlatformEarning::sum('amount');
-        $commissionCurrentMonth = (float) \App\Models\PlatformEarning::whereYear('created_at', Carbon::now()->year)
-            ->whereMonth('created_at', Carbon::now()->month)
-            ->sum('amount');
-        $commissionPreviousMonth = (float) \App\Models\PlatformEarning::whereYear('created_at', Carbon::now()->subMonth()->year)
-            ->whereMonth('created_at', Carbon::now()->subMonth()->month)
-            ->sum('amount');
-        $commissionToday = (float) \App\Models\PlatformEarning::whereDate('created_at', Carbon::today())
-            ->sum('amount');
+        // Platform Commission Calculations strictly from money_ledger
+        $commissionLifetime = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('platform_share_piasters')) / 100, 2);
+        $commissionCurrentMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereYear('occurred_at', Carbon::now()->year)
+            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->sum('platform_share_piasters')) / 100, 2);
+        $commissionPreviousMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereYear('occurred_at', Carbon::now()->subMonth()->year)
+            ->whereMonth('occurred_at', Carbon::now()->subMonth()->month)
+            ->sum('platform_share_piasters')) / 100, 2);
+        $commissionToday = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereDate('occurred_at', Carbon::today())
+            ->sum('platform_share_piasters')) / 100, 2);
 
-        // Teacher Earning Payouts Calculations
-        $pendingPayouts = (float) \App\Models\TeacherEarning::where('status', 'pending')->sum('amount');
-        $paidPayouts = (float) \App\Models\TeacherEarning::where('status', 'paid')->sum('amount');
-        $lifetimeTeacherRevenue = (float) \App\Models\TeacherEarning::sum('amount');
+        // Teacher Earning Payouts Calculations strictly from money_ledger
+        $lifetimeTeacherRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('teacher_share_piasters')) / 100, 2);
+        $paidPayouts = round((float) \App\Models\TeacherPayout::whereIn('status', ['completed', 'paid'])->sum('amount'), 2);
+        $pendingPayouts = max(0.0, round($lifetimeTeacherRevenue - $paidPayouts, 2));
 
         // System analytics logs
         $analytics = [
@@ -122,11 +145,14 @@ class AdminController extends Controller
             'total_students' => $totalStudents,
             'total_courses' => $totalCourses,
             'total_enrollments' => $totalEnrollments,
-            'total_revenue' => $netRevenue, // backward compatibility
-            'monthly_revenue' => $netMonthlyRevenue, // backward compatibility
+            'total_revenue' => $netRevenue,
+            'monthly_revenue' => $netMonthlyRevenue,
             'gross_revenue' => $grossRevenue,
             'refunded_revenue' => $refundedRevenue,
             'net_revenue' => $netRevenue,
+            'course_revenue' => $courseRevenue,
+            'exam_revenue' => $examRevenue,
+            'student_code_revenue' => $studentCodeRevenue,
             'gross_monthly_revenue' => $grossMonthlyRevenue,
             'refunded_monthly_revenue' => $refundedMonthlyRevenue,
             'net_monthly_revenue' => $netMonthlyRevenue,
@@ -284,7 +310,7 @@ class AdminController extends Controller
                 $initialAvatar = null;
             }
 
-            $teacher = User::create([
+            $teacher = new User([
                 'name' => $request->name,
                 'email' => $email,
                 'password' => Hash::make($tempPassword),
@@ -297,9 +323,9 @@ class AdminController extends Controller
                 'grades' => $request->grades ?? [],
                 'avatar' => $initialAvatar,
                 'must_change_password' => $mustChange,
-                'status' => $status,
                 'teaching_mode' => $request->teaching_mode ?? 'both',
             ]);
+            \App\Services\UserApprovalService::setApprovalStatus($teacher, $status === 'disabled' ? 'disabled' : 'approved');
 
             // Initialize subscription if plan is provided
             if ($request->plan_id) {
@@ -495,11 +521,15 @@ class AdminController extends Controller
         }
 
         $updateData = $request->only([
-            'name', 'phone', 'subject', 'category', 'bio', 'experience', 'grades', 'status', 'teaching_mode'
+            'name', 'phone', 'subject', 'category', 'bio', 'experience', 'grades', 'teaching_mode'
         ]);
         $updateData['avatar'] = $finalAvatar;
 
-        $teacher->update($updateData);
+        $teacher->fill($updateData);
+        \App\Services\UserApprovalService::setApprovalStatus(
+            $teacher,
+            $request->status === 'disabled' ? 'disabled' : 'approved'
+        );
 
         return response()->json([
             'teacher' => $teacher,
@@ -687,21 +717,27 @@ class AdminController extends Controller
     }
 
     /**
-     * View reports details.
+     * View reports details strictly from money_ledger with period filtering.
      */
-    public function reports()
+    public function reports(Request $request)
     {
-        $reportData = $this->reportService->getAdminSalesReport();
-        
-        // Compute teacher revenue dynamically using ReportService
+        $range = $request->query('range', 'all');
+        $startDate = $request->query('start_date');
+        $endDate = $request->query('end_date');
+
+        $reportData = $this->reportService->getAdminSalesReport($range, $startDate, $endDate);
+
+        // Compute teacher revenue dynamically from money_ledger
         $teachers = User::where('role', 'teacher')->get();
         $teacherRevenue = [];
         foreach ($teachers as $t) {
-            $tReport = $this->reportService->getTeacherRevenueReport($t->id);
+            $tReport = $this->reportService->getTeacherRevenueReport($t->id, $range, $startDate, $endDate);
             if ($tReport['net_revenue'] != 0) {
                 $teacherRevenue[] = [
                     'teacher_name' => $t->name,
-                    'total_revenue' => $tReport['net_revenue']
+                    'total_revenue' => $tReport['net_revenue'],
+                    'teacher_share' => $tReport['teacher_share'],
+                    'platform_share' => $tReport['system_share'],
                 ];
             }
         }
@@ -722,6 +758,10 @@ class AdminController extends Controller
         $data = [
             'sales' => $reportData['sales'],
             'monthly_sales' => $reportData['monthlySales'],
+            'total_revenue' => $reportData['total_revenue'],
+            'teacher_share_total' => $reportData['teacher_share_total'],
+            'platform_share_total' => $reportData['platform_share_total'],
+            'range' => $range,
             'teacher_revenue' => $teacherRevenue,
             'refund_logs' => $refundLogs,
             'wallet_adjustments' => $walletAdjustments,
@@ -731,7 +771,7 @@ class AdminController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'تم تحميل التقارير بنجاح',
-            'data' => $data
+            'data' => $data,
         ]);
     }
 
@@ -741,8 +781,7 @@ class AdminController extends Controller
     public function disableUser(Request $request, $id)
     {
         $user = User::findOrFail($id);
-        $user->status = 'disabled';
-        $user->save();
+        \App\Services\UserApprovalService::setApprovalStatus($user, 'disabled');
         
         return response()->json([
             'user' => $user,
@@ -756,8 +795,7 @@ class AdminController extends Controller
     public function enableUser(Request $request, $id)
     {
         $user = User::findOrFail($id);
-        $user->status = 'active';
-        $user->save();
+        \App\Services\UserApprovalService::setApprovalStatus($user, 'approved');
         
         return response()->json([
             'user' => $user,
@@ -1105,7 +1143,7 @@ class AdminController extends Controller
             'permissions.*' => 'string|in:' . implode(',', $availablePermissionKeys),
         ]);
 
-        $admin = User::create([
+        $admin = new User([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
@@ -1113,9 +1151,9 @@ class AdminController extends Controller
             'is_super' => false,
             'is_super_admin' => false,
             'permissions' => $request->permissions,
-            'status' => 'active',
             'must_change_password' => false,
         ]);
+        \App\Services\UserApprovalService::setApprovalStatus($admin, 'approved');
 
         $adminName = $request->user()->name;
         $ipAddress = $request->ip();
@@ -1246,8 +1284,8 @@ class AdminController extends Controller
             return response()->json(['message' => 'لا يمكن تعطيل حساب المشرف العام الرئيسي.'], 403);
         }
 
-        $admin->status = $admin->status === 'active' ? 'disabled' : 'active';
-        $admin->save();
+        $isActivating = $admin->approval_status !== 'approved';
+        \App\Services\UserApprovalService::setApprovalStatus($admin, $isActivating ? 'approved' : 'disabled');
 
         $adminName = $request->user()->name;
         $ipAddress = $request->ip();
@@ -1255,14 +1293,14 @@ class AdminController extends Controller
         // Log activity
         \App\Models\AdminActivityLog::create([
             'admin_name' => $adminName,
-            'action_type' => ($admin->status === 'active' ? 'Activated' : 'Deactivated') . " Admin: {$admin->email}",
+            'action_type' => ($isActivating ? 'Activated' : 'Deactivated') . " Admin: {$admin->email}",
             'deleted_count' => 0,
             'ip_address' => $ipAddress,
         ]);
 
         return response()->json([
             'admin' => $admin,
-            'message' => $admin->status === 'active' ? 'تم تفعيل حساب المشرف بنجاح.' : 'تم تعطيل حساب المشرف بنجاح.',
+            'message' => $isActivating ? 'تم تفعيل حساب المشرف بنجاح.' : 'تم تعطيل حساب المشرف بنجاح.',
         ]);
     }
 
@@ -2196,18 +2234,19 @@ class AdminController extends Controller
     }
 
     /**
-     * List pending and completed payouts (Admin).
+     * List pending and completed payouts (Admin) strictly from money_ledger.
      */
     public function listPayouts()
     {
-        // 1. Fetch all teachers and calculate available balance from ledger
+        // 1. Fetch all teachers and calculate available balance from money_ledger
         $teachers = \App\Models\User::where('role', 'teacher')->get(['id', 'name', 'email', 'phone']);
         $teacherIds = $teachers->pluck('id');
 
-        $earnings = \App\Models\TeacherEarning::whereIn('teacher_id', $teacherIds)
-            ->select('teacher_id', DB::raw('SUM(amount) as total_earnings'))
+        $earnings = \App\Models\MoneyLedger::whereIn('teacher_id', $teacherIds)
+            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->select('teacher_id', DB::raw('SUM(teacher_share_piasters) as total_earnings_p'))
             ->groupBy('teacher_id')
-            ->pluck('total_earnings', 'teacher_id');
+            ->pluck('total_earnings_p', 'teacher_id');
 
         $payouts = \App\Models\TeacherPayout::whereIn('teacher_id', $teacherIds)
             ->whereIn('status', ['completed', 'paid'])
@@ -2217,8 +2256,8 @@ class AdminController extends Controller
 
         $pendingPayouts = [];
         foreach ($teachers as $teacher) {
-            $totalEarned = (float)($earnings[$teacher->id] ?? 0.00);
-            $totalPaid = (float)($payouts[$teacher->id] ?? 0.00);
+            $totalEarned = round(((int) ($earnings[$teacher->id] ?? 0)) / 100, 2);
+            $totalPaid = round((float) ($payouts[$teacher->id] ?? 0.00), 2);
             $available = max(0.00, round($totalEarned - $totalPaid, 2));
 
             if ($available > 0 || $totalPaid > 0) {
@@ -2226,6 +2265,7 @@ class AdminController extends Controller
                     'teacher_id' => $teacher->id,
                     'pending_amount' => $available,
                     'lifetime_payouts' => $totalPaid,
+                    'total_earned' => $totalEarned,
                     'teacher' => $teacher,
                 ];
             }
@@ -2260,8 +2300,11 @@ class AdminController extends Controller
             // Lock teacher record to prevent concurrent double-payouts
             $teacher = \App\Models\User::where('id', $teacherId)->lockForUpdate()->first();
 
-            // Calculate current available balance under lock
-            $totalEarnings = (float) \App\Models\TeacherEarning::where('teacher_id', $teacherId)->sum('amount');
+            // Calculate current available balance strictly from money_ledger under lock
+            $totalEarningsPiasters = (int) \App\Models\MoneyLedger::where('teacher_id', $teacherId)
+                ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+                ->sum('teacher_share_piasters');
+            $totalEarnings = round($totalEarningsPiasters / 100, 2);
             $totalPaidOut = (float) \App\Models\TeacherPayout::where('teacher_id', $teacherId)
                 ->whereIn('status', ['completed', 'paid'])
                 ->sum('amount');
@@ -2316,7 +2359,7 @@ class AdminController extends Controller
     public function getPendingStudents(Request $request)
     {
         $students = \App\Models\User::where('role', 'student')
-            ->where('status', 'pending')
+            ->where('approval_status', 'pending')
             ->orderBy('created_at', 'desc')
             ->get();
         return response()->json($students);
@@ -2328,9 +2371,7 @@ class AdminController extends Controller
     public function approveStudent(Request $request, $id)
     {
         $student = \App\Models\User::findOrFail($id);
-        $student->status = 'active';
-        $student->rejection_reason = null;
-        $student->save();
+        \App\Services\UserApprovalService::setApprovalStatus($student, 'approved');
 
         \App\Models\AdminActivityLog::create([
             'admin_name' => $request->user()->name,
@@ -2373,9 +2414,7 @@ class AdminController extends Controller
                 'deleted' => true,
             ]);
         } else {
-            $student->status = 'rejected';
-            $student->rejection_reason = $request->reason;
-            $student->save();
+            \App\Services\UserApprovalService::setApprovalStatus($student, 'rejected', $request->reason);
 
             $student->tokens()->delete();
 
@@ -2409,6 +2448,7 @@ class AdminController extends Controller
             'grace_period_days' => 'required|integer|min:0',
             'courses_page_heading' => 'nullable|string|max:255',
             'courses_page_description' => 'nullable|string',
+            'platform_commission_percentage' => 'nullable|numeric|min:0|max:100',
         ]);
 
         $settings = \App\Models\PlatformSetting::first();
@@ -2427,6 +2467,9 @@ class AdminController extends Controller
         }
         if ($request->has('courses_page_description')) {
             $settings->courses_page_description = $request->courses_page_description;
+        }
+        if ($request->has('platform_commission_percentage')) {
+            $settings->platform_commission_percentage = round((float) $request->platform_commission_percentage, 2);
         }
         $settings->save();
 

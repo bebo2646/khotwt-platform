@@ -4,41 +4,34 @@ import { checkExamAvailability } from '../../utils/exam'
 import { motion, AnimatePresence } from 'framer-motion'
 import API from '../../services/api'
 import { formatWatchedTimeArabic } from '../../utils/video'
-import { 
-  BookOpen, 
-  Wallet, 
-  User as UserIcon, 
-  Sparkles, 
-  Search, 
+import { formatCurrencyEGP, formatGradeName, formatSubjectName } from '../../utils/formatters'
+import {
+  BookOpen,
+  Wallet,
+  Sparkles,
   GraduationCap,
   Play,
-  ArrowLeft,
-  ChevronRight,
-  BookOpenCheck,
   Video,
   Clock,
   Award,
   Percent,
   TrendingUp,
-  Bookmark,
-  Zap,
-  CheckCircle2,
-  Calendar,
   ChevronLeft,
-  Code,
-  Palette,
-  Globe,
-  Share2,
-  Briefcase,
-  Layers,
-  Compass,
-  Users
+  Package,
+  ClipboardList,
+  Edit3,
+  CheckCircle2,
+  X,
+  Loader2,
+  Lock,
+  HelpCircle,
 } from 'lucide-react'
-import EmptyState from '../../components/EmptyState'
 import CourseCard from '../../components/ui/CourseCard'
-import TeachersCarousel, { type TeacherItem } from '../../components/ui/TeachersCarousel'
+import PackageCard from '../../components/ui/PackageCard'
 import { useAuthStore } from '../../store/authStore'
 import { useTaxonomyStore } from '../../store/taxonomyStore'
+import { useModalStore } from '../../store/modalStore'
+import { useSubmitGuard } from '../../hooks/useSubmitGuard'
 import { DashboardSkeleton } from '../../components/ui/Skeleton'
 
 interface CourseProgress {
@@ -63,33 +56,36 @@ interface CourseProgress {
 interface DashboardData {
   wallet_balance: string
   courses: CourseProgress[]
-  last_watched?: Array<{
-    course_id: number
-    course_title: string
-    course_cover?: string | null
-    video_id: number
-    video_title: string
-    watched_seconds: number
-    duration_seconds: number
-    progress_percentage: number
-    lesson_id: number
-    package_id?: number | null
-    purchase_type: string
-    teacher_name: string
-  }> | {
-    course_id: number
-    course_title: string
-    course_cover?: string | null
-    video_id: number
-    video_title: string
-    watched_seconds: number
-    duration_seconds: number
-    progress_percentage: number
-    lesson_id: number
-    package_id?: number | null
-    purchase_type: string
-    teacher_name: string
-  } | null
+  last_watched?:
+    | Array<{
+        course_id: number
+        course_title: string
+        course_cover?: string | null
+        video_id: number
+        video_title: string
+        watched_seconds: number
+        duration_seconds: number
+        progress_percentage: number
+        lesson_id: number
+        package_id?: number | null
+        purchase_type: string
+        teacher_name: string
+      }>
+    | {
+        course_id: number
+        course_title: string
+        course_cover?: string | null
+        video_id: number
+        video_title: string
+        watched_seconds: number
+        duration_seconds: number
+        progress_percentage: number
+        lesson_id: number
+        package_id?: number | null
+        purchase_type: string
+        teacher_name: string
+      }
+    | null
   overall_progress_percentage: number
   stats: {
     enrolled_courses_count: number
@@ -140,9 +136,11 @@ interface DashboardData {
   }>
 }
 
-interface AvailableCourse {
+interface StageCourse {
   id: number
   title: string
+  slug?: string
+  description?: string
   cover_image: string
   price: string
   subject: string
@@ -155,49 +153,75 @@ interface AvailableCourse {
     id: number
     name: string
     avatar?: string
+    slug?: string
   }
   grade?: string
   availability?: 'online' | 'center' | 'both'
   is_bundle?: boolean | number | string
+  child_courses?: Array<{ id: number; title: string; price?: number | string; final_price?: number | string }>
+  bundle_original_price?: number | string | null
+  bundle_savings?: number | string | null
 }
 
-const SUBJECTS_TRANSLATION: Record<string, string> = {
-  chemistry: 'الكيمياء',
-  physics: 'الفيزياء',
-  integrated_science: 'علوم متكاملة',
-  biology: 'الأحياء',
-  math: 'الرياضيات',
-  science: 'العلوم',
-  arabic: 'اللغة العربية',
-  english: 'اللغة الإنجليزية',
+interface StagePackage {
+  id: number
+  title: string
+  description?: string
+  price: string | number
+  discount?: string | number
+  original_lessons_total?: string | number
+  lessons_count: number
+  course_id: number
+  course_title: string
+  course_subject: string
+  grade?: string
+  teacher_name: string
+  teacher_avatar?: string | null
+  package_thumbnail?: string | null
+  cover_image?: string | null
 }
 
-const DEPT_ICONS: Record<string, any> = {
-  GraduationCap,
-  Code,
-  TrendingUp,
-  Palette,
-  Globe,
-  Share2,
-  Briefcase,
-  BookOpen,
-  Users,
-  Sparkles,
-  Layers,
-  Compass
+interface StageMonthlyExam {
+  id: number
+  title: string
+  description?: string | null
+  month?: string | null
+  grade?: string | null
+  subject?: string | null
+  time_limit_minutes?: number | null
+  max_score?: number | null
+  price: number | string
+  is_paid: boolean
+  questions_count: number
+  is_purchased: boolean
+  teacher?: {
+    id: number
+    name: string
+    avatar?: string | null
+  } | null
 }
 
-const getDeptIcon = (iconName?: string) => {
-  if (!iconName) return GraduationCap
-  return DEPT_ICONS[iconName] || GraduationCap
+interface StageFeedResponse {
+  stage_missing: boolean
+  courses: StageCourse[]
+  packages: StagePackage[]
+  monthly_exams: StageMonthlyExam[]
+  profile_info?: {
+    has_grade: boolean
+    grade_key?: string | null
+    grade_name?: string
+    stage_name?: string
+    is_university?: boolean
+    sector?: 'school' | 'university'
+  }
 }
 
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { staggerChildren: 0.08 }
-  }
+    transition: { staggerChildren: 0.08 },
+  },
 }
 
 const cardItemVariants = {
@@ -205,70 +229,143 @@ const cardItemVariants = {
   visible: {
     y: 0,
     opacity: 1,
-    transition: { type: 'spring' as const, stiffness: 80, damping: 15 }
-  }
+    transition: { type: 'spring' as const, stiffness: 80, damping: 15 },
+  },
 }
 
 export default function StudentDashboard() {
-  const { user } = useAuthStore()
-  const { departments, fetchTaxonomy } = useTaxonomyStore()
+  const { user, updateUser } = useAuthStore()
+  const { stages, grades, fetchTaxonomy, getGradeName } = useTaxonomyStore()
+  const { showToast } = useModalStore()
+  const { submitting: savingStage, run: runSaveStage } = useSubmitGuard({ keyPrefix: 'student_stage' })
   const navigate = useNavigate()
+
   const [dbData, setDbData] = React.useState<DashboardData | null>(null)
-  const [teachers, setTeachers] = React.useState<TeacherItem[]>([])
-  const [availableCourses, setAvailableCourses] = React.useState<AvailableCourse[]>([])
-  const [recommendedData, setRecommendedData] = React.useState<{
-    recommended: AvailableCourse[]
-    latest: AvailableCourse[]
-    exploreOther?: AvailableCourse[]
-    allCourses: AvailableCourse[]
-    profile_info?: {
-      has_grade: boolean
-      grade_key?: string
-      grade_name?: string
-      sector?: 'school' | 'university'
-      stage_name?: string
-    }
-  }>({ recommended: [], latest: [], allCourses: [] })
-  
-  const [activeTab, setActiveTab] = React.useState<'courses' | 'recent_watched' | 'upcoming_exams' | 'exam_history' | 'homework_history'>('courses')
-  
+  const [stageFeed, setStageFeed] = React.useState<StageFeedResponse>({
+    stage_missing: false,
+    courses: [],
+    packages: [],
+    monthly_exams: [],
+  })
+  const [activeTab, setActiveTab] = React.useState<
+    'courses' | 'recent_watched' | 'upcoming_exams' | 'exam_history' | 'homework_history'
+  >('courses')
   const [loading, setLoading] = React.useState(true)
-  
-  // Filtering & Search
-  const [searchQuery, setSearchQuery] = React.useState('')
-  const [selectedSubject, setSelectedSubject] = React.useState('all')
-
-  const studentGradeKey = user?.grades?.[0] || ''
-  const studentGradeVal = useTaxonomyStore.getState().getGradeName(studentGradeKey) || ''
-  const hasGrade = !!studentGradeKey
-
+  const [stageLoading, setStageLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
-  const fetchData = async () => {
+  // Stage picker state (used both in modal and inline when stage is missing)
+  const [stageModalOpen, setStageModalOpen] = React.useState(false)
+  const [selectedStageId, setSelectedStageId] = React.useState<number | ''>('')
+  const [selectedGradeSlug, setSelectedGradeSlug] = React.useState<string>('')
+
+  const fetchData = React.useCallback(async () => {
     setLoading(true)
     setError(null)
     fetchTaxonomy()
     try {
-      const [dbRes, teachersRes, recRes] = await Promise.all([
+      const [dbRes, feedRes] = await Promise.all([
         API.get('/student/dashboard'),
-        API.get('/teachers'),
-        API.get('/student/recommended-courses')
+        API.get('/student/recommended-courses'),
       ])
       setDbData(dbRes.data)
-      setTeachers(teachersRes.data)
-      setRecommendedData(recRes.data)
-      setAvailableCourses(recRes.data.allCourses || [])
+      setStageFeed({
+        stage_missing: Boolean(feedRes.data?.stage_missing),
+        courses: Array.isArray(feedRes.data?.courses) ? feedRes.data.courses : [],
+        packages: Array.isArray(feedRes.data?.packages) ? feedRes.data.packages : [],
+        monthly_exams: Array.isArray(feedRes.data?.monthly_exams) ? feedRes.data.monthly_exams : [],
+        profile_info: feedRes.data?.profile_info,
+      })
     } catch (err: any) {
       console.error('Error loading student home page:', err)
-      setError(err.message || 'فشل الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت أو تحديث الصفحة.')
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          'فشل الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت أو تحديث الصفحة.'
+      )
     } finally {
       setLoading(false)
     }
-  }
+  }, [fetchTaxonomy])
 
   React.useEffect(() => {
     fetchData()
-  }, [])
+  }, [fetchData])
+
+  const activeStages = React.useMemo(
+    () => (stages || []).filter((s) => s.is_active).sort((a, b) => (a.order || 0) - (b.order || 0)),
+    [stages]
+  )
+
+  const activeGrades = React.useMemo(
+    () => (grades || []).filter((g) => g.is_active).sort((a, b) => (a.order || 0) - (b.order || 0)),
+    [grades]
+  )
+
+  // Pre-fill stage picker when opening modal or when grade changes
+  const currentGradeKey = stageFeed.profile_info?.grade_key || user?.grades?.[0] || ''
+  React.useEffect(() => {
+    if (currentGradeKey) {
+      setSelectedGradeSlug(currentGradeKey)
+      const matched = activeGrades.find((g) => g.slug === currentGradeKey)
+      if (matched) {
+        setSelectedStageId(matched.stage_id)
+      }
+    } else if (activeStages.length > 0 && selectedStageId === '') {
+      setSelectedStageId(activeStages[0].id)
+    }
+  }, [currentGradeKey, activeGrades, activeStages, selectedStageId])
+
+  const gradesInSelectedStage = React.useMemo(() => {
+    if (!selectedStageId) return activeGrades
+    const filtered = activeGrades.filter((g) => g.stage_id === selectedStageId)
+    return filtered.length > 0 ? filtered : activeGrades
+  }, [activeGrades, selectedStageId])
+
+  const handleSaveStage = async (gradeToSave?: string) => {
+    const targetGrade = (gradeToSave || selectedGradeSlug || '').trim()
+    if (!targetGrade) {
+      showToast('يرجى اختيار الصف أو المرحلة الدراسية أولاً.', 'warning')
+      return
+    }
+
+    await runSaveStage(async (idempotencyKey) => {
+      try {
+        const res = await API.post(
+          '/student/profile/stage',
+          { grade: targetGrade },
+          { headers: { 'Idempotency-Key': idempotencyKey } }
+        )
+
+        updateUser({ grades: [targetGrade] })
+        setStageModalOpen(false)
+        showToast(res.data?.message || 'تم تحديث مرحلتك الدراسية بنجاح.', 'success')
+
+        // Re-fetch strictly server-filtered stage content
+        setStageLoading(true)
+        try {
+          const feedRes = await API.get('/student/recommended-courses')
+          setStageFeed({
+            stage_missing: Boolean(feedRes.data?.stage_missing),
+            courses: Array.isArray(feedRes.data?.courses) ? feedRes.data.courses : [],
+            packages: Array.isArray(feedRes.data?.packages) ? feedRes.data.packages : [],
+            monthly_exams: Array.isArray(feedRes.data?.monthly_exams)
+              ? feedRes.data.monthly_exams
+              : [],
+            profile_info: feedRes.data?.profile_info,
+          })
+        } finally {
+          setStageLoading(false)
+        }
+      } catch (err: any) {
+        console.error('Failed to update student stage:', err)
+        showToast(
+          err.response?.data?.message || 'تعذر حفظ المرحلة الدراسية. يرجى المحاولة مرة أخرى.',
+          'error'
+        )
+      }
+    })
+  }
 
   if (loading) {
     return <DashboardSkeleton />
@@ -277,661 +374,744 @@ export default function StudentDashboard() {
   if (error) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 space-y-6">
-        <div className="p-4 bg-red-500/10 text-red-500 rounded-full animate-bounce">
+        <div className="p-4 bg-rose-500/10 text-rose-500 rounded-full">
           <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+            />
           </svg>
         </div>
-        <h3 className="text-lg font-black text-slate-100">فشل الاتصال بالخادم</h3>
-        <p className="text-xs text-slate-400 font-light max-w-sm leading-relaxed">{error}</p>
-        <button onClick={fetchData} className="px-6 py-3 bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-black rounded-2xl cursor-pointer shadow-lg hover:shadow-brand-primary/20 transition-all">
+        <h3 className="text-lg font-black text-[var(--text-color)]">فشل الاتصال بالخادم</h3>
+        <p className="text-xs text-[var(--text-secondary)] max-w-sm leading-relaxed">{error}</p>
+        <button
+          type="button"
+          onClick={fetchData}
+          className="px-6 py-3 bg-[var(--primary-color)] hover:brightness-110 text-white text-xs font-black rounded-2xl cursor-pointer shadow-lg transition-all"
+        >
           إعادة المحاولة
         </button>
       </div>
     )
   }
 
-  // Temporary logging before filters (as requested by User Request)
-  console.log("teachers state value:", teachers);
-  console.log("Array.isArray(teachers):", Array.isArray(teachers));
-  console.log("typeof teachers:", typeof teachers);
-
-  console.log("availableCourses state value:", availableCourses);
-  console.log("Array.isArray(availableCourses):", Array.isArray(availableCourses));
-  console.log("typeof availableCourses:", typeof availableCourses);
-
-  console.log("dbData state value:", dbData);
-  console.log("typeof dbData:", typeof dbData);
-
-  // Safe array guards
-  const safeTeachers = Array.isArray(teachers) ? teachers : []
-  const safeAvailableCourses = Array.isArray(availableCourses) ? availableCourses : []
   const safeCourses = Array.isArray(dbData?.courses) ? dbData.courses : []
   const safeWatchHistory = Array.isArray(dbData?.watch_history) ? dbData.watch_history : []
   const safeUpcomingExams = Array.isArray(dbData?.upcoming_exams) ? dbData.upcoming_exams : []
   const safeExamHistory = Array.isArray(dbData?.exam_history) ? dbData.exam_history : []
   const safeHomeworkHistory = Array.isArray(dbData?.homework_history) ? dbData.homework_history : []
 
-  const safeRecommended = Array.isArray(recommendedData?.recommended) ? recommendedData.recommended : []
-  const safeLatest = Array.isArray(recommendedData?.latest) ? recommendedData.latest : []
-  const safeExploreOther = Array.isArray(recommendedData?.exploreOther) ? recommendedData.exploreOther : []
+  const stageMissing = stageFeed.stage_missing || !stageFeed.profile_info?.has_grade
+  const stageCourses = stageMissing ? [] : stageFeed.courses
+  const stagePackages = stageMissing ? [] : stageFeed.packages
+  const stageMonthlyExams = stageMissing ? [] : stageFeed.monthly_exams
 
-  const profileInfo = recommendedData?.profile_info
-  const effectiveGradeName = profileInfo?.grade_name || studentGradeVal || ''
-  const isUniversity = profileInfo?.sector === 'university' || (effectiveGradeName && (effectiveGradeName.includes('الفرقة') || effectiveGradeName.includes('كلية')))
+  const profileInfo = stageFeed.profile_info
+  const effectiveGradeName =
+    profileInfo?.grade_name ||
+    (currentGradeKey ? getGradeName(currentGradeKey) || formatGradeName(currentGradeKey) : '')
+  const effectiveStageLabel = [profileInfo?.stage_name, effectiveGradeName]
+    .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+    .join(' — ')
 
-  const recommendationTitle = isUniversity
-    ? `✨ مقترح لفرقتك الجامعية (${effectiveGradeName})`
-    : `✨ مقترح لصفك الدراسي (${effectiveGradeName})`
-  const recommendationSubtitle = isUniversity
-    ? `تم جمع هذه الكورسات من كبار الدكاترة والأساتذة لتناسب ${profileInfo?.stage_name ? `طلاب ${profileInfo.stage_name}` : 'فرقتك الأكاديمية'}`
-    : `تم اختيار هذه الكورسات بعناية من كبار المعلمين لتناسب صفك الدراسي وتساعدك على التفوق`
-  const recommendationBadge = isUniversity ? '🎓 مخصص لفرقتك الجامعية' : '⭐ مخصص لمرحلتك الدراسية'
-
-  // Filter logic using safe arrays
-  const filteredCourses = safeAvailableCourses.filter(c => {
-    const matchesSubject = selectedSubject === 'all' || c.subject === selectedSubject
-    const matchesSearch = c.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          c.teacher.name.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesSubject && matchesSearch
-  })
-
-  // Recommended & Latest using safe arrays
-  const enrolledCourseIds = new Set(safeCourses.map(c => c.id))
-  const recommendedCourses = safeAvailableCourses
-    .filter(c => !enrolledCourseIds.has(c.id))
-    .slice(0, 3)
+  const enrolledCourseIds = new Set(safeCourses.map((c) => c.id))
+  const lastWatchedList = dbData?.last_watched
+    ? (Array.isArray(dbData.last_watched) ? dbData.last_watched : [dbData.last_watched]).filter(
+        Boolean
+      )
+    : []
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen bg-background py-10 space-y-16 text-right" 
+      className="min-h-screen w-full max-w-full overflow-x-hidden bg-background py-8 sm:py-10 space-y-12 text-right font-sans"
       dir="rtl"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-        
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 min-w-0">
         {/* ====================================
-            1. HERO SECTION
+            1. HERO SECTION + VISIBLE STAGE CHIP
             ==================================== */}
-        <div className="relative rounded-3xl overflow-hidden border border-border-color bg-gradient-to-br from-[var(--card-bg)]/90 via-[var(--bg-color)]/95 to-[var(--card-bg)]/90 p-8 sm:p-10 md:p-12 shadow-2xl flex flex-col md:flex-row justify-between items-center gap-8">
-          {/* Animated decorative shapes */}
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(22,196,127,0.1),transparent_45%)] pointer-events-none"></div>
-          <motion.div 
-            animate={{ 
-              y: [-10, 10, -10],
-              rotate: [0, 5, 0]
-            }}
-            transition={{
-              duration: 6,
-              repeat: Infinity,
-              ease: "easeInOut"
-            }}
-            className="absolute bottom-[-50px] left-10 w-72 h-72 bg-brand-primary/10 rounded-full blur-3xl pointer-events-none"
-          />
-          <motion.div 
-            animate={{ 
-              y: [10, -10, 10],
-              x: [-10, 10, -10]
-            }}
-            transition={{
-              duration: 8,
-              repeat: Infinity,
-              ease: "easeInOut"
-            }}
-            className="absolute top-10 right-20 w-48 h-48 bg-accent/10 rounded-full blur-2xl pointer-events-none"
-          />
-          
-          <div className="space-y-6 max-w-xl relative z-10">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.5 }}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-brand-primary/10 border border-brand-primary/20 text-xs text-brand-primary font-black shadow-[0_0_15px_rgba(22,196,127,0.1)]"
-            >
-              <Sparkles className="h-4 w-4 animate-pulse" />
-              <span>خطوتك هي أول خطوة في طريق النجاح ✨</span>
-            </motion.div>
-            
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-foreground leading-tight tracking-tight">
-              مرحباً بك مجدداً، يا <span className="text-brand-primary drop-shadow-[0_0_15px_rgba(22,196,127,0.2)]">{user?.name || 'طالبنا العزيز'}</span> 👋
-            </h1>
-            
-            <p className="text-xs sm:text-sm text-slate-300 font-light leading-relaxed">
-              تعلم بذكاء، تابع تقدمك، اختبر نفسك، وحقق أفضل النتائج مع تجربة تعليمية مصممة خصيصًا لطلاب المرحلة الإعدادية والثانوية.
-            </p>
+        <div className="relative rounded-3xl overflow-hidden border border-border-color bg-gradient-to-br from-[var(--card-bg)]/90 via-[var(--bg-color)]/95 to-[var(--card-bg)]/90 p-6 sm:p-10 shadow-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 sm:gap-8">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(109,93,252,0.14),transparent_45%)] pointer-events-none" />
 
-            {/* Search UI removed per request */}
+          <div className="space-y-4 max-w-xl relative z-10 min-w-0 w-full">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--primary-color)]/10 border border-[var(--primary-color)]/25 text-xs text-[var(--primary-color)] font-black">
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>خطوتك هي أول خطوة في طريق النجاح</span>
+              </span>
+
+              {/* Visible Current Stage Chip with quick change action */}
+              <button
+                type="button"
+                onClick={() => setStageModalOpen(true)}
+                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-black border transition-all cursor-pointer max-w-full ${
+                  stageMissing
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                    : 'bg-[var(--card-inner-bg)] border-[var(--primary-color)]/40 text-[var(--text-color)] hover:border-[var(--primary-color)]'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                <span className="truncate">
+                  {stageMissing
+                    ? 'لم يتم تحديد مرحلتك الدراسية بعد'
+                    : `مرحلتك: ${effectiveStageLabel || effectiveGradeName}`}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[var(--primary-color)] shrink-0 border-r border-[var(--border-color)] pr-2">
+                  <Edit3 className="w-3 h-3" />
+                  <span>{stageMissing ? 'تحديد الآن' : 'تغيير'}</span>
+                </span>
+              </button>
+            </div>
+
+            <h1 className="text-2xl sm:text-4xl font-black text-foreground leading-tight tracking-normal break-words">
+              مرحباً بك مجدداً، يا{' '}
+              <span className="text-[var(--primary-color)]">{user?.name || 'طالبنا العزيز'}</span>
+            </h1>
+
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+              {stageMissing
+                ? 'حدّد مرحلتك وصفك الدراسي لنعرض لك الكورسات والباقات والامتحانات الشهرية المخصصة لصفك فقط.'
+                : `تم تخصيص هذه الصفحة لتعرض لك فقط الكورسات والباقات والامتحانات الشهرية الخاصة بـ ${effectiveGradeName}.`}
+            </p>
           </div>
 
-          {/* Premium Wallet Widget */}
-          <motion.div 
-            whileHover={{ y: -4, boxShadow: "0 20px 30px rgba(0,0,0,0.3)" }}
-            className="relative shrink-0 w-full md:w-80 bg-brand-card/90 border border-border-color p-6 rounded-3xl shadow-xl hover:border-brand-primary/30 transition-all duration-300 overflow-hidden"
-          >
-            <div className="absolute top-0 left-0 w-24 h-24 bg-brand-primary/5 rounded-full blur-2xl pointer-events-none"></div>
-            <div className="absolute bottom-[-20px] right-[-20px] w-24 h-24 bg-accent/5 rounded-full blur-xl pointer-events-none"></div>
-            
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-brand-primary/10 text-brand-primary rounded-2xl border border-brand-primary/20">
-                <Wallet className="h-6 w-6" />
+          {/* Wallet Widget */}
+          <div className="relative shrink-0 w-full md:w-72 bg-[var(--card-bg)] border border-[var(--border-color)] p-5 sm:p-6 rounded-3xl shadow-xl space-y-4">
+            <div className="flex items-center gap-3.5">
+              <div className="p-3 bg-[var(--primary-color)]/15 text-[var(--primary-color)] rounded-2xl border border-[var(--primary-color)]/25 shrink-0">
+                <Wallet className="h-5 w-5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[10px] text-slate-400 font-black tracking-wider block">رصيد محفظتك الحالي</span>
-                <div className="text-2xl font-black text-brand-primary tracking-tight">
-                  {Number(dbData?.wallet_balance || 0).toFixed(2)} <span className="text-xs font-bold text-slate-300">ج.م</span>
+              <div className="space-y-0.5 min-w-0">
+                <span className="text-[11px] text-[var(--text-muted)] font-bold block">
+                  رصيد محفظتك الحالي
+                </span>
+                <div className="text-2xl font-black text-[var(--accent-color)] tabular-money">
+                  {formatCurrencyEGP(dbData?.wallet_balance ?? 0)}
                 </div>
               </div>
             </div>
-            
-            <div className="mt-6">
-              <Link 
-                to="/student/wallet" 
-                className="w-full block text-center py-3 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-2xl text-xs font-black shadow-lg shadow-brand-primary/20 hover:shadow-brand-primary/30 transition-all duration-200"
-              >
-                شحن محفظتك الآن
-              </Link>
-            </div>
-          </motion.div>
+
+            <Link
+              to="/student/wallet"
+              className="w-full block text-center py-3 bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 text-white rounded-2xl text-xs font-black shadow-lg transition-all"
+            >
+              شحن محفظتك الآن
+            </Link>
+          </div>
         </div>
 
         {/* ====================================
             2. STUDENT STATS SECTION
             ==================================== */}
         {dbData && dbData.stats && (
-          <motion.div 
+          <motion.div
             variants={containerVariants}
             initial="hidden"
             animate="visible"
-            className="grid grid-cols-2 lg:grid-cols-4 gap-6"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6"
           >
-            {/* Stats: Enrolled */}
-            <motion.div 
+            <motion.div
               variants={cardItemVariants}
-              whileHover={{ y: -4, borderColor: "rgba(99, 102, 241, 0.4)", boxShadow: "0 0 20px rgba(99, 102, 241, 0.15)" }}
-              className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-3xl flex flex-row items-center justify-between transition-all duration-300 group"
+              className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 sm:p-6 rounded-3xl flex items-center justify-between gap-3"
             >
-              <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 font-black tracking-wider block">الكورسات المشترك بها</span>
-                <div className="text-3xl font-black text-foreground group-hover:text-brand-primary transition-colors">{dbData.stats.enrolled_courses_count}</div>
+              <div className="space-y-1 min-w-0">
+                <span className="text-[11px] text-[var(--text-muted)] font-bold block">
+                  الكورسات المشترك بها
+                </span>
+                <div className="text-2xl sm:text-3xl font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                  {dbData.stats.enrolled_courses_count}
+                </div>
               </div>
-              <div className="p-3 bg-brand-primary/10 text-brand-primary rounded-2xl border border-brand-primary/20 group-hover:bg-brand-primary group-hover:text-white transition-all shadow-sm">
-                <BookOpen className="h-6 w-6" />
+              <div className="p-3 bg-[var(--primary-color)]/15 text-[var(--primary-color)] rounded-2xl border border-[var(--primary-color)]/20 shrink-0">
+                <BookOpen className="h-5 w-5" />
               </div>
             </motion.div>
 
-            {/* Stats: Lectures Completed */}
-            <motion.div 
+            <motion.div
               variants={cardItemVariants}
-              whileHover={{ y: -4, borderColor: "rgba(56, 189, 248, 0.4)", boxShadow: "0 0 20px rgba(56, 189, 248, 0.15)" }}
-              className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-3xl flex flex-row items-center justify-between transition-all duration-300 group"
+              className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 sm:p-6 rounded-3xl flex items-center justify-between gap-3"
             >
-              <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 font-black tracking-wider block">المحاضرات المكتملة</span>
-                <div className="text-3xl font-black text-foreground group-hover:text-accent transition-colors">{dbData.stats.completed_lectures_count}</div>
+              <div className="space-y-1 min-w-0">
+                <span className="text-[11px] text-[var(--text-muted)] font-bold block">
+                  المحاضرات المكتملة
+                </span>
+                <div className="text-2xl sm:text-3xl font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                  {dbData.stats.completed_lectures_count}
+                </div>
               </div>
-              <div className="p-3 bg-accent/10 text-accent rounded-2xl border border-accent/20 group-hover:bg-accent group-hover:text-slate-950 transition-all shadow-sm">
-                <Video className="h-6 w-6" />
+              <div className="p-3 bg-[var(--accent-color)]/15 text-[var(--accent-color)] rounded-2xl border border-[var(--accent-color)]/20 shrink-0">
+                <Video className="h-5 w-5" />
               </div>
             </motion.div>
 
-            {/* Stats: Exams Solved */}
-            <motion.div 
+            <motion.div
               variants={cardItemVariants}
-              whileHover={{ y: -4, borderColor: "rgba(129, 140, 248, 0.4)", boxShadow: "0 0 20px rgba(129, 140, 248, 0.15)" }}
-              className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-3xl flex flex-row items-center justify-between transition-all duration-300 group"
+              className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 sm:p-6 rounded-3xl flex items-center justify-between gap-3"
             >
-              <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 font-black tracking-wider block">الامتحانات المحلولة</span>
-                <div className="text-3xl font-black text-foreground group-hover:text-indigo-400 transition-colors">{dbData.stats.exams_solved_count}</div>
+              <div className="space-y-1 min-w-0">
+                <span className="text-[11px] text-[var(--text-muted)] font-bold block">
+                  الامتحانات المحلولة
+                </span>
+                <div className="text-2xl sm:text-3xl font-black text-[var(--text-color)] tabular-money" dir="ltr">
+                  {dbData.stats.exams_solved_count}
+                </div>
               </div>
-              <div className="p-3 bg-indigo-500/10 text-indigo-400 rounded-2xl border border-indigo-500/20 group-hover:bg-indigo-400 group-hover:text-white transition-all shadow-sm">
-                <Award className="h-6 w-6" />
+              <div className="p-3 bg-indigo-500/15 text-indigo-400 rounded-2xl border border-indigo-500/20 shrink-0">
+                <Award className="h-5 w-5" />
               </div>
             </motion.div>
 
-            {/* Stats: Average Score */}
-            <motion.div 
+            <motion.div
               variants={cardItemVariants}
-              whileHover={{ y: -4, borderColor: "rgba(245, 158, 11, 0.4)", boxShadow: "0 0 20px rgba(245, 158, 11, 0.15)" }}
-              className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-3xl flex flex-row items-center justify-between transition-all duration-300 group"
+              className="bg-[var(--card-bg)] border border-[var(--border-color)] p-4 sm:p-6 rounded-3xl flex items-center justify-between gap-3"
             >
-              <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 font-black tracking-wider block">متوسط الدرجات</span>
-                <div className="text-3xl font-black text-amber-500 group-hover:text-amber-400 transition-colors">{dbData.stats.average_score}%</div>
+              <div className="space-y-1 min-w-0">
+                <span className="text-[11px] text-[var(--text-muted)] font-bold block">
+                  متوسط الدرجات
+                </span>
+                <div className="text-2xl sm:text-3xl font-black text-amber-400 tabular-money" dir="ltr">
+                  {dbData.stats.average_score}%
+                </div>
               </div>
-              <div className="p-3 bg-amber-500/10 text-amber-500 rounded-2xl border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-white transition-all shadow-sm">
-                <Percent className="h-6 w-6" />
+              <div className="p-3 bg-amber-500/15 text-amber-400 rounded-2xl border border-amber-500/20 shrink-0">
+                <Percent className="h-5 w-5" />
               </div>
             </motion.div>
           </motion.div>
         )}
 
         {/* ====================================
-            3. CONTINUE LEARNING (My Current Enrolled Courses)
+            3. CONTINUE LEARNING
             ==================================== */}
-        {dbData?.last_watched && (Array.isArray(dbData.last_watched) ? dbData.last_watched : [dbData.last_watched]).filter(Boolean).length > 0 && (
-          <div className="space-y-6">
-            <div className="flex justify-between items-center">
-              <h2 className="text-xl font-black text-foreground flex items-center gap-2 border-r-4 border-brand-primary pr-3 leading-none">
-                <span>استكمال التعليم</span>
-                <span className="text-[10px] text-slate-450 font-light mt-1">تابع من حيث توقفت في آخر محاضرة شاهدتها</span>
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {(Array.isArray(dbData.last_watched) ? dbData.last_watched : [dbData.last_watched]).filter(Boolean).map((item, idx) => (
-                <motion.div 
-                  key={`${item.course_id}-${item.package_id}-${idx}`}
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="w-full"
-                >
-                  <div 
-                    className="group bg-slate-900/50 backdrop-blur-md border border-slate-800/80 rounded-3xl overflow-hidden flex flex-col sm:flex-row transition-all duration-350 hover:border-brand-primary/30 shadow-xl h-full"
-                  >
-                    <div className="sm:w-2/5 aspect-video sm:aspect-auto bg-brand-surface relative overflow-hidden shrink-0">
-                      <img 
-                        src={item.course_cover || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'} 
-                        alt={item.course_title} 
-                        className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500" 
-                      />
-                    </div>
-                    
-                    <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
-                      <div className="space-y-2 text-right" dir="rtl">
-                        <span className="text-[10px] text-brand-primary font-bold block">مدرس المادة: {item.teacher_name}</span>
-                        <h3 className="font-black text-sm text-slate-200 leading-relaxed line-clamp-1">{item.course_title}</h3>
-                        <p className="text-[11px] text-slate-450 font-medium leading-relaxed line-clamp-1">{item.video_title}</p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div className="flex justify-between items-center text-[10px] font-black text-text-secondary">
-                          <span>شاهدت: {formatWatchedTimeArabic(item.watched_seconds)} من {formatWatchedTimeArabic(item.duration_seconds)}</span>
-                          <span className="text-brand-primary">{Math.round(item.progress_percentage)}%</span>
-                        </div>
-                        
-                        <div className="w-full bg-background/50 rounded-full h-1.5 overflow-hidden border border-border-color">
-                          <div 
-                            style={{ width: `${item.progress_percentage}%` }}
-                            className="bg-gradient-to-r from-brand-primary to-brand-secondary h-full rounded-full transition-all duration-500" 
-                          />
-                        </div>
-
-                        <div className="flex justify-end pt-1">
-                          <Link 
-                            to={`/course/${item.course_id}?video_id=${item.video_id}&lesson_id=${item.lesson_id}${item.package_id ? `&package_id=${item.package_id}` : ''}`} 
-                            className="px-4 py-2 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-[10px] font-black shadow-md hover:shadow-[0_0_15px_rgba(99,102,241,0.25)] transition-all duration-200 flex items-center gap-1.5"
-                          >
-                            <span>متابعة المشاهدة</span>
-                            <Play className="h-3 w-3 fill-current" />
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ====================================
-            4. DEPARTMENTS SECTION ("الأقسام")
-            ==================================== */}
-        <div className="space-y-6">
-          <div className="flex justify-between items-center">
-            <h2 className="text-xl font-black text-foreground flex items-center gap-2 border-r-4 border-brand-primary pr-3 leading-none">
-              <span>أقسام وتخصصات المنصة</span>
-              <span className="text-[10px] text-slate-400 font-light mt-1">تصفح مسارات وتخصصات التعلم المتنوعة</span>
+        {lastWatchedList.length > 0 && (
+          <div className="space-y-5">
+            <h2 className="text-lg sm:text-xl font-black text-[var(--text-color)] flex flex-wrap items-center gap-2 border-r-4 border-[var(--primary-color)] pr-3">
+              <span>استكمال التعليم</span>
+              <span className="text-xs text-[var(--text-muted)] font-medium">
+                تابع من حيث توقفت في آخر محاضرة شاهدتها
+              </span>
             </h2>
-            <Link 
-              to="/departments" 
-              className="text-xs font-bold text-brand-primary hover:underline flex items-center gap-1"
-            >
-              <span>عرض جميع الأقسام</span>
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </Link>
-          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
-            {(departments.length > 0 ? departments : []).filter(d => d.is_active !== false).map((dept) => {
-              const IconComp = getDeptIcon(dept.icon)
-              return (
-                <Link
-                  key={dept.id || dept.slug}
-                  to={`/departments/${dept.slug}`}
-                  className="group bg-slate-900/50 hover:bg-slate-800/80 backdrop-blur-md border border-slate-800/80 hover:border-brand-primary/40 rounded-3xl p-5 flex flex-col items-center justify-between text-center space-y-3 transition-all duration-300 hover:-translate-y-1 shadow-lg hover:shadow-[0_10px_25px_rgba(99,102,241,0.15)] relative overflow-hidden"
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {lastWatchedList.map((item, idx) => (
+                <div
+                  key={`${item.course_id}-${item.package_id}-${idx}`}
+                  className="group bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden flex flex-col sm:flex-row hover:border-[var(--primary-color)]/40 shadow-lg transition-all"
                 >
-                  <div className="p-3.5 rounded-2xl bg-brand-primary/10 text-brand-primary border border-brand-primary/20 group-hover:bg-brand-primary group-hover:text-white transition-all duration-300 shadow-sm">
-                    <IconComp className="h-6 w-6" />
+                  <div className="sm:w-2/5 aspect-video sm:aspect-auto bg-[var(--card-inner-bg)] relative overflow-hidden shrink-0">
+                    <img
+                      src={
+                        item.course_cover ||
+                        'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'
+                      }
+                      alt={item.course_title}
+                      className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                    />
                   </div>
 
-                  <div className="space-y-1">
-                    <h3 className="text-xs font-black text-foreground group-hover:text-brand-primary transition-colors leading-tight">
-                      {dept.name}
-                    </h3>
-                    {dept.badge && (
-                      <span className="text-[9px] font-bold text-slate-400 block truncate max-w-full">
-                        {dept.badge}
+                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <span className="text-[11px] text-[var(--primary-color)] font-bold block truncate">
+                        مدرس المادة: {item.teacher_name}
                       </span>
-                    )}
+                      <h3 className="font-black text-sm text-[var(--text-color)] line-clamp-1">
+                        {item.course_title}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                        {item.video_title}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="flex justify-between items-center text-[11px] font-bold text-[var(--text-secondary)]">
+                        <span>
+                          شاهدت: {formatWatchedTimeArabic(item.watched_seconds)} من{' '}
+                          {formatWatchedTimeArabic(item.duration_seconds)}
+                        </span>
+                        <span className="text-[var(--primary-color)] tabular-money" dir="ltr">
+                          {Math.round(item.progress_percentage)}%
+                        </span>
+                      </div>
+
+                      <div className="w-full bg-[var(--card-inner-bg)] rounded-full h-1.5 overflow-hidden border border-[var(--border-color)]">
+                        <div
+                          style={{ width: `${Math.min(100, Math.max(0, item.progress_percentage))}%` }}
+                          className="bg-gradient-to-r from-[var(--primary-color)] to-[var(--accent-color)] h-full rounded-full transition-all"
+                        />
+                      </div>
+
+                      <div className="flex justify-end pt-1">
+                        <Link
+                          to={`/course/${item.course_id}?video_id=${item.video_id}&lesson_id=${item.lesson_id}${
+                            item.package_id ? `&package_id=${item.package_id}` : ''
+                          }`}
+                          className="px-4 py-2 bg-[var(--primary-color)] hover:brightness-110 text-white rounded-xl text-xs font-black transition-all inline-flex items-center gap-1.5"
+                        >
+                          <span>متابعة المشاهدة</span>
+                          <Play className="h-3 w-3 fill-current" />
+                        </Link>
+                      </div>
+                    </div>
                   </div>
-
-                  <span className="text-[10px] font-bold text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                    <span>استكشف</span>
-                    <ChevronLeft className="w-3 h-3" />
-                  </span>
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-
-      </div>
-
-      {/* ====================================
-          5. FEATURED TEACHERS SECTION (HOMEPAGE CAROUSEL PARITY)
-          ==================================== */}
-      <TeachersCarousel
-        teachers={safeTeachers}
-        loading={loading}
-        title="هيئة التدريس والنخبة"
-        subtitle="كبار معلمي وموجهي المواد بمصر والخبراء في مجالات التكنولوجيا والأعمال"
-        badge="👨‍🏫 الكادر التعليمي والخبراء"
-        showFilters={true}
-      />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-
-        {/* ====================================
-            6. STUDENT COURSE RECOMMENDATIONS
-            ==================================== */}
-        {/* ====================================
-            6. STUDENT COURSE RECOMMENDATIONS
-            ==================================== */}
-        {!hasGrade ? (
-          <div className="bg-brand-card border border-[var(--border-color)] p-8 rounded-3xl text-center space-y-4 shadow-md flex flex-col items-center justify-center">
-            <GraduationCap className="h-12 w-12 text-indigo-400 animate-bounce" />
-            <h3 className="text-lg font-bold text-slate-200">أكمل ملفك الشخصي لاختيار الكورسات المناسبة لفرقتك أو صفك الدراسي</h3>
-            <p className="text-xs text-slate-400 font-light max-w-sm">
-              قم باختيار مرحلتك الدراسية أو كليتك والفرقة الجامعية لنتمكن من تقديم توصيات مخصصة لك من جميع الدكاترة والمعلمين.
-            </p>
-            <Link 
-              to="/student/profile" 
-              className="inline-flex items-center justify-center px-6 py-2.5 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-xs font-bold transition-all shadow-lg hover:shadow-brand-primary/20 cursor-pointer"
-            >
-              إكمال الملف الشخصي
-            </Link>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* Banner Section */}
-            <div className="p-6 sm:p-8 rounded-3xl text-white shadow-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 relative overflow-hidden"
-              style={{
-                background: 'linear-gradient(90deg, #6366f1, #8b5cf6)'
-              }}
-            >
-              {/* Background accent */}
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(255,255,255,0.15),transparent_45%)] pointer-events-none"></div>
-              <div className="relative z-10 space-y-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-[10px] font-black tracking-wider uppercase">
-                  {recommendationBadge}
-                </span>
-                <h2 className="text-2xl font-black">
-                  {recommendationTitle}
-                </h2>
-                <p className="text-xs text-indigo-100 font-light">
-                  {recommendationSubtitle}
-                </p>
-              </div>
+                </div>
+              ))}
             </div>
-
-            {/* Recommended grid */}
-            {safeRecommended.length === 0 ? (
-              <div className="bg-brand-card border border-border-color rounded-3xl p-8 text-center text-slate-400 font-light text-xs space-y-2">
-                <p className="font-bold text-slate-300">لا توجد كورسات مقترحة متوفرة حالياً لهذا الصف أو الفرقة الدراسية.</p>
-                <p className="text-[11px] text-slate-500">يمكنك استكشاف باقي الكورسات والمراحل المتاحة بالأسفل.</p>
-              </div>
-            ) : (
-              <div className="bastahalak-grid">
-                {safeRecommended.map((course) => (
-                  <CourseCard
-                    key={course.id}
-                    id={course.id}
-                    title={course.title}
-                    coverImage={course.cover_image}
-                    price={course.price}
-                    subject={course.subject}
-                    teacherName={course.teacher.name}
-                    teacherAvatar={course.teacher.avatar}
-                    isSubscribed={enrolledCourseIds.has(course.id)}
-                    lessonsCount={course.lessons_count}
-                    enableDiscount={course.enable_discount === true}
-                    discountType={course.discount_type ?? undefined}
-                    discountValue={course.discount_value ?? undefined}
-                    finalPrice={course.final_price ?? undefined}
-                    grade={course.grade}
-                    availability={course.availability}
-                    isBundle={course.is_bundle === true || course.is_bundle === 1 || course.is_bundle === '1'}
-                  />
-                ))}
-              </div>
-            )}
           </div>
         )}
 
         {/* ====================================
-            7. LATEST COURSES (LAST 7 DAYS)
+            4. STAGE-FILTERED CONTENT (SERVER-FILTERED ONLY)
             ==================================== */}
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-r-4 border-brand-primary pr-3">
-            <div>
-              <h2 className="text-xl font-black text-foreground flex items-center gap-2 leading-none">
-                <span>أحدث الكورسات المنشورة</span>
-                <span className="text-[10px] text-brand-primary font-bold px-2 py-0.5 rounded-full bg-brand-primary/10 border border-brand-primary/20">
-                  خلال آخر 7 أيام ⏱️
-                </span>
-              </h2>
-              <p className="text-xs text-slate-400 font-light mt-1">
-                الكورسات والمحاضرات التي تم نشرها وتفعيلها للطلاب خلال الأسبوع الأخير
-              </p>
-            </div>
-            {safeLatest.length > 0 && (
-              <Link
-                to="/courses?sort=newest"
-                className="text-xs font-bold text-brand-primary hover:underline flex items-center gap-1 self-start sm:self-auto"
-              >
-                <span>تصفح الكورسات الحديثة</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
-          
-          {safeLatest.length === 0 ? (
-            <div className="bg-brand-card border border-border-color rounded-3xl p-8 text-center text-slate-400 font-light text-xs space-y-2">
-              <p className="text-sm font-bold text-slate-300">لا توجد كورسات جديدة منشورة خلال الـ 7 أيام الماضية</p>
-              <p className="text-xs text-slate-400">يمكنك متابعة الكورسات المميزة والمسارات التعليمية المتاحة بالأسفل.</p>
-            </div>
-          ) : (
-            <div className="bastahalak-grid">
-              {safeLatest.slice(0, 8).map((course) => (
-                <CourseCard
-                  key={course.id}
-                  id={course.id}
-                  title={course.title}
-                  coverImage={course.cover_image}
-                  price={course.price}
-                  subject={course.subject}
-                  teacherName={course.teacher.name}
-                  teacherAvatar={course.teacher.avatar}
-                  isSubscribed={enrolledCourseIds.has(course.id)}
-                  lessonsCount={course.lessons_count}
-                  enableDiscount={course.enable_discount === true}
-                  discountType={course.discount_type ?? undefined}
-                  discountValue={course.discount_value ?? undefined}
-                  finalPrice={course.final_price ?? undefined}
-                  grade={course.grade}
-                  availability={course.availability}
-                  isBundle={course.is_bundle === true || course.is_bundle === 1 || course.is_bundle === '1'}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ====================================
-            8. EXPLORE OTHER STAGES & BANDS
-            ==================================== */}
-        {safeExploreOther.length > 0 && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-r-4 border-indigo-500 pr-3">
-              <div>
-                <h2 className="text-xl font-black text-foreground flex items-center gap-2 leading-none">
-                  <span>استكشف مراحل وفرق أخرى</span>
-                  <span className="text-[10px] text-indigo-400 font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20">
-                    استكشاف عام 🌐
-                  </span>
+        {stageMissing ? (
+          /* Clear Prompt when Stage is Empty — NEVER silently falls back to showing all courses */
+          <div className="rounded-3xl bg-[var(--card-bg)] border-2 border-amber-500/35 p-6 sm:p-10 shadow-xl space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-7 h-7" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-black text-[var(--text-color)]">
+                  حدد مرحلتك وصفك الدراسي لعرض المحتوى المناسب لك
                 </h2>
-                <p className="text-xs text-slate-400 font-light mt-1">
-                  تصفح كورسات الصفوف والفرق الجامعية الأخرى دون خلطها بتوصيات صفك الأساسي
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                  صفحتك الرئيسية تعرض فقط الكورسات والباقات والامتحانات الشهرية المخصصة لصفك الدراسي.
+                  اختر مرحلتك وصفك الآن لتظهر لك فوراً.
                 </p>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[var(--text-secondary)] block">
+                  المرحلة الدراسية
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {activeStages.map((stage) => {
+                    const isActive = selectedStageId === stage.id
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStageId(stage.id)
+                          const firstGrade = activeGrades.find((g) => g.stage_id === stage.id)
+                          if (firstGrade) setSelectedGradeSlug(firstGrade.slug)
+                        }}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[var(--primary-color)] text-white border-transparent shadow-md'
+                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                        }`}
+                      >
+                        {stage.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[var(--text-secondary)] block">
+                  الصف / الفرقة الدراسية
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {gradesInSelectedStage.map((grade) => {
+                    const isActive = selectedGradeSlug === grade.slug
+                    return (
+                      <button
+                        key={grade.id || grade.slug}
+                        type="button"
+                        onClick={() => setSelectedGradeSlug(grade.slug)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[var(--accent-color)]/20 text-[var(--accent-color)] border-[var(--accent-color)]'
+                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                        }`}
+                      >
+                        {grade.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-color)]">
+              <button
+                type="button"
+                disabled={savingStage || !selectedGradeSlug}
+                onClick={() => handleSaveStage()}
+                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {savingStage ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>جاري الحفظ...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>حفظ المرحلة وعرض المحتوى</span>
+                  </>
+                )}
+              </button>
+
               <Link
                 to="/courses"
-                className="text-xs font-bold text-indigo-400 hover:underline flex items-center gap-1 self-start sm:self-auto"
+                className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--primary-color)] inline-flex items-center gap-1"
               >
-                <span>تصفح كافة الكورسات</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>أو تصفح جميع كورسات المنصة</span>
+                <ChevronLeft className="w-4 h-4" />
               </Link>
             </div>
+          </div>
+        ) : (
+          <div className="space-y-12 relative">
+            {stageLoading && (
+              <div className="flex items-center justify-center gap-2 py-4 text-xs font-bold text-[var(--primary-color)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>جاري تحديث المحتوى لمرحلتك الدراسية...</span>
+              </div>
+            )}
 
-            <div className="bastahalak-grid">
-              {safeExploreOther.slice(0, 8).map((course) => (
-                <CourseCard
-                  key={course.id}
-                  id={course.id}
-                  title={course.title}
-                  coverImage={course.cover_image}
-                  price={course.price}
-                  subject={course.subject}
-                  teacherName={course.teacher.name}
-                  teacherAvatar={course.teacher.avatar}
-                  isSubscribed={enrolledCourseIds.has(course.id)}
-                  lessonsCount={course.lessons_count}
-                  enableDiscount={course.enable_discount === true}
-                  discountType={course.discount_type ?? undefined}
-                  discountValue={course.discount_value ?? undefined}
-                  finalPrice={course.final_price ?? undefined}
-                  grade={course.grade}
-                  availability={course.availability}
-                  isBundle={course.is_bundle === true || course.is_bundle === 1 || course.is_bundle === '1'}
-                />
-              ))}
-            </div>
+            {/* 4A. COURSES FOR STUDENT'S STAGE */}
+            <section className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-r-4 border-[var(--primary-color)] pr-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-xl font-black text-[var(--text-color)]">
+                      كورسات {effectiveGradeName}
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--primary-color)]/15 border border-[var(--primary-color)]/25 text-[var(--primary-color)] text-xs font-black tabular-money" dir="ltr">
+                      {stageCourses.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    الكورسات المتاحة لمرحلتك الدراسية الحالية فقط
+                  </p>
+                </div>
+
+                <Link
+                  to="/courses"
+                  className="text-xs font-bold text-[var(--primary-color)] hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+                >
+                  <span>تصفح جميع الكورسات والمراحل</span>
+                  <ChevronLeft className="w-4 h-4" />
+                </Link>
+              </div>
+
+              {stageCourses.length === 0 ? (
+                <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-8 text-center space-y-3">
+                  <BookOpen className="w-9 h-9 text-[var(--text-muted)] mx-auto" />
+                  <p className="text-sm font-black text-[var(--text-color)]">
+                    لا توجد كورسات منشورة حالياً لـ {effectiveGradeName}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    يمكنك تغيير مرحلتك من الأعلى أو تصفح جميع كورسات المنصة.
+                  </p>
+                  <div className="pt-1 flex flex-wrap justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setStageModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] text-xs font-bold text-[var(--text-color)] hover:border-[var(--primary-color)] cursor-pointer"
+                    >
+                      تغيير المرحلة
+                    </button>
+                    <Link
+                      to="/courses"
+                      className="px-4 py-2 rounded-xl bg-[var(--primary-color)] text-white text-xs font-black"
+                    >
+                      تصفح كل الكورسات
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {stageCourses.map((course) => (
+                    <CourseCard
+                      key={course.id}
+                      id={course.id}
+                      title={course.title}
+                      description={course.description}
+                      coverImage={course.cover_image}
+                      price={course.price}
+                      subject={course.subject}
+                      teacherName={course.teacher?.name || ''}
+                      teacherAvatar={course.teacher?.avatar}
+                      teacherSlug={course.teacher?.slug}
+                      teacherId={course.teacher?.id}
+                      slug={course.slug}
+                      isSubscribed={enrolledCourseIds.has(course.id)}
+                      lessonsCount={course.lessons_count}
+                      enableDiscount={course.enable_discount === true}
+                      discountType={course.discount_type ?? undefined}
+                      discountValue={course.discount_value ?? undefined}
+                      finalPrice={course.final_price ?? undefined}
+                      grade={course.grade}
+                      availability={course.availability}
+                      isBundle={
+                        course.is_bundle === true ||
+                        course.is_bundle === 1 ||
+                        course.is_bundle === '1'
+                      }
+                      childCourses={course.child_courses}
+                      bundleOriginalPrice={course.bundle_original_price}
+                      bundleSavings={course.bundle_savings}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 4B. PACKAGES FOR STUDENT'S STAGE */}
+            <section className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-r-4 border-[var(--accent-color)] pr-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-xl font-black text-[var(--text-color)]">
+                      باقات {effectiveGradeName}
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-color)]/15 border border-[var(--accent-color)]/25 text-[var(--accent-color)] text-xs font-black tabular-money" dir="ltr">
+                      {stagePackages.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    الباقات الشهرية والمجمعة المتاحة لصفك الدراسي
+                  </p>
+                </div>
+              </div>
+
+              {stagePackages.length === 0 ? (
+                <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-7 text-center space-y-2">
+                  <Package className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
+                  <p className="text-sm font-bold text-[var(--text-color)]">
+                    لا توجد باقات متاحة حالياً لـ {effectiveGradeName}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    عندما يضيف معلمو مرحلتك باقات شهرية ستظهر لك هنا مباشرة.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {stagePackages.map((pkg) => (
+                    <PackageCard
+                      key={pkg.id}
+                      id={pkg.id}
+                      title={pkg.title}
+                      description={pkg.description}
+                      price={pkg.price}
+                      discount={pkg.discount}
+                      originalLessonsTotal={pkg.original_lessons_total}
+                      lessonsCount={pkg.lessons_count}
+                      courseId={pkg.course_id}
+                      courseTitle={pkg.course_title}
+                      courseSubject={pkg.course_subject}
+                      teacherName={pkg.teacher_name}
+                      teacherAvatar={pkg.teacher_avatar || undefined}
+                      packageThumbnail={pkg.package_thumbnail || undefined}
+                      coverImage={pkg.cover_image || undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 4C. MONTHLY EXAMS FOR STUDENT'S STAGE */}
+            <section className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-r-4 border-indigo-400 pr-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-xl font-black text-[var(--text-color)]">
+                      الامتحانات الشهرية لـ {effectiveGradeName}
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/25 text-indigo-400 text-xs font-black tabular-money" dir="ltr">
+                      {stageMonthlyExams.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    الامتحانات الشهرية الشاملة المخصصة لصفك الدراسي
+                  </p>
+                </div>
+
+                <Link
+                  to="/exams"
+                  className="text-xs font-bold text-[var(--primary-color)] hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+                >
+                  <span>عرض صفحة الامتحانات</span>
+                  <ChevronLeft className="w-4 h-4" />
+                </Link>
+              </div>
+
+              {stageMonthlyExams.length === 0 ? (
+                <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl p-7 text-center space-y-2">
+                  <ClipboardList className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
+                  <p className="text-sm font-bold text-[var(--text-color)]">
+                    لا توجد امتحانات شهرية متاحة حالياً لـ {effectiveGradeName}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    ستظهر هنا جميع الامتحانات الشهرية المنشورة لصفك الدراسي فور إتاحتها.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {stageMonthlyExams.map((exam) => {
+                    const isFree = !exam.is_paid || Number(exam.price || 0) <= 0
+                    const canStart = isFree || exam.is_purchased
+                    return (
+                      <div
+                        key={exam.id}
+                        className="rounded-3xl bg-[var(--card-bg)] border border-[var(--border-color)] hover:border-[var(--primary-color)]/50 p-5 flex flex-col justify-between gap-4 shadow-md transition-all min-w-0"
+                      >
+                        <div className="space-y-3 min-w-0">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="px-2.5 py-1 rounded-full bg-[var(--primary-color)]/15 text-[var(--primary-color)] text-[11px] font-black">
+                              {formatSubjectName(exam.subject) || 'امتحان شهري'}
+                            </span>
+                            {exam.month && (
+                              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                                {exam.month}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="text-base font-black text-[var(--text-color)] leading-snug break-words">
+                            {exam.title}
+                          </h3>
+
+                          {exam.teacher?.name && (
+                            <p className="text-xs font-bold text-[var(--text-secondary)] truncate">
+                              المعلم: {exam.teacher.name}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)] font-semibold pt-1">
+                            {exam.time_limit_minutes ? (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="w-3.5 h-3.5 text-[var(--accent-color)]" />
+                                <span dir="ltr">{exam.time_limit_minutes}</span> دقيقة
+                              </span>
+                            ) : null}
+                            <span className="inline-flex items-center gap-1">
+                              <HelpCircle className="w-3.5 h-3.5 text-[var(--primary-color)]" />
+                              <span dir="ltr">{exam.questions_count}</span> سؤال
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-between gap-3">
+                          <span className="text-sm font-black text-[var(--accent-color)] tabular-money">
+                            {isFree ? 'مجاني' : formatCurrencyEGP(exam.price)}
+                          </span>
+
+                          {canStart ? (
+                            <Link
+                              to={`/monthly-exams/${exam.id}/player`}
+                              className="px-4 py-2 rounded-xl bg-[var(--primary-color)] hover:brightness-110 text-white text-xs font-black transition-all inline-flex items-center gap-1.5"
+                            >
+                              <span>ابدأ الامتحان</span>
+                              <Play className="w-3 h-3 fill-current" />
+                            </Link>
+                          ) : (
+                            <Link
+                              to="/exams"
+                              className="px-4 py-2 rounded-xl bg-[var(--card-inner-bg)] hover:bg-[var(--primary-color)] border border-[var(--border-color)] text-[var(--text-color)] hover:text-white text-xs font-black transition-all inline-flex items-center gap-1.5"
+                            >
+                              <Lock className="w-3 h-3" />
+                              <span>اشتراك بالامتحان</span>
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         )}
 
         {/* ====================================
-            8. ALL COURSES (Filtered/Searched catalog)
+            5. TABS & ACTIVITIES LOG
             ==================================== */}
-        <div className="space-y-6">
-          <h2 className="text-xl font-black text-foreground flex items-center gap-2 border-r-4 border-brand-primary pr-3 leading-none">
-            <span> جميع الكورسات</span>
-          </h2>
-
-          {filteredCourses.length === 0 ? (
-            <div className="bg-brand-card border border-border-color rounded-3xl p-12 text-center text-slate-500 font-light text-xs">
-              لا يوجد كورسات مطابقة لخيارات التصفية أو البحث.
-            </div>
-          ) : (
-            <div className="bastahalak-grid">
-              {filteredCourses.map((course) => (
-                <CourseCard
-                  key={course.id}
-                  id={course.id}
-                  title={course.title}
-                  coverImage={course.cover_image}
-                  price={course.price}
-                  subject={course.subject}
-                  teacherName={course.teacher.name}
-                  teacherAvatar={course.teacher.avatar}
-                  isSubscribed={enrolledCourseIds.has(course.id)}
-                  lessonsCount={course.lessons_count}
-                  enableDiscount={course.enable_discount === true}
-                  discountType={course.discount_type ?? undefined}
-                  discountValue={course.discount_value ?? undefined}
-                  finalPrice={course.final_price ?? undefined}
-                  grade={course.grade}
-                  availability={course.availability}
-                  isBundle={course.is_bundle === true || course.is_bundle === 1 || course.is_bundle === '1'}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ====================================
-            TABS & ACTIVITIES LOG
-            ==================================== */}
-        <div className="space-y-6 bg-brand-card border border-border-color p-6 sm:p-8 rounded-[32px] shadow-xl">
-          <h2 className="text-lg font-black text-foreground flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-brand-primary animate-pulse" />
+        <div className="space-y-6 bg-[var(--card-bg)] border border-[var(--border-color)] p-5 sm:p-8 rounded-3xl shadow-xl min-w-0">
+          <h2 className="text-lg font-black text-[var(--text-color)] flex items-center gap-2">
+            <TrendingUp className="h-5 w-5 text-[var(--primary-color)] shrink-0" />
             <span>سجلات الأنشطة ومتابعة الامتحانات</span>
           </h2>
 
-          <div className="flex gap-2 border-b border-border-color pb-3 overflow-x-auto scrollbar-thin">
+          <div className="flex gap-2 border-b border-[var(--border-color)] pb-3 overflow-x-auto scrollbar-thin">
             {[
               { id: 'courses', label: 'كورساتي الحالية', count: dbData?.courses.length || 0 },
               { id: 'recent_watched', label: 'شوهد مؤخراً', count: dbData?.watch_history?.length || 0 },
               { id: 'upcoming_exams', label: 'امتحانات قادمة', count: dbData?.upcoming_exams?.length || 0 },
               { id: 'exam_history', label: 'سجل الاختبارات', count: dbData?.exam_history?.length || 0 },
-              { id: 'homework_history', label: 'سجل الواجبات', count: dbData?.homework_history?.length || 0 }
+              { id: 'homework_history', label: 'سجل الواجبات', count: dbData?.homework_history?.length || 0 },
             ].map((tab) => (
-              <button 
+              <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`px-4 py-2 text-xs font-black transition-all border-b-2 cursor-pointer shrink-0 pb-3 relative ${
-                  activeTab === tab.id 
-                    ? 'text-brand-primary' 
-                    : 'border-transparent text-text-secondary hover:text-foreground'
+                  activeTab === tab.id
+                    ? 'text-[var(--primary-color)] border-[var(--primary-color)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-color)]'
                 }`}
               >
-                <span>{tab.label} ({tab.count})</span>
-                {activeTab === tab.id && (
-                  <motion.div 
-                    layoutId="activeTabIndicator"
-                    className="absolute bottom-[-1px] left-0 right-0 h-[2px] bg-brand-primary"
-                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                  />
-                )}
+                <span>
+                  {tab.label} (<span dir="ltr" className="inline-block">{tab.count}</span>)
+                </span>
               </button>
             ))}
           </div>
 
-          <div className="pt-4 min-h-[150px]">
+          <div className="pt-2 min-h-[140px]">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
               >
-                {/* Courses Tab inside Log */}
                 {activeTab === 'courses' && (
                   <div>
                     {safeCourses.length === 0 ? (
-                      <div className="text-center py-12 text-slate-500 text-xs font-light">أنت غير مشترك في أي كورسات حالياً.</div>
+                      <div className="text-center py-10 text-[var(--text-muted)] text-xs">
+                        أنت غير مشترك في أي كورسات حالياً.
+                      </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         {safeCourses.map((course) => (
-                          <div key={course.id} className="bg-background border border-border-color p-5 rounded-2xl flex items-center justify-between group hover:border-brand-primary/25 transition-all">
-                            <div className="space-y-1">
-                              <h4 className="font-black text-xs text-slate-200 group-hover:text-brand-primary transition-colors">{course.title}</h4>
-                              <span className="text-[9px] text-slate-500 block">الإنجاز: {course.progress_percentage}%</span>
+                          <div
+                            key={course.id}
+                            className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] p-4 rounded-2xl flex items-center justify-between gap-3 hover:border-[var(--primary-color)]/35 transition-all"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <h4 className="font-black text-xs text-[var(--text-color)] truncate">
+                                {course.title}
+                              </h4>
+                              <span className="text-[11px] text-[var(--text-muted)] block">
+                                الإنجاز:{' '}
+                                <span dir="ltr" className="inline-block font-bold">
+                                  {course.progress_percentage}%
+                                </span>
+                              </span>
                             </div>
-                            <Link to={`/course/${course.id}${course.purchase_type === 'package' ? `?package_id=${course.package_id}` : (course.purchase_type === 'lesson' ? `?lesson_id=${course.lesson_id}` : '')}`} className="p-2.5 bg-brand-primary/10 text-brand-primary group-hover:bg-brand-primary group-hover:text-white rounded-xl transition-all">
+                            <Link
+                              to={`/course/${course.id}${
+                                course.purchase_type === 'package'
+                                  ? `?package_id=${course.package_id}`
+                                  : course.purchase_type === 'lesson'
+                                    ? `?lesson_id=${course.lesson_id}`
+                                    : ''
+                              }`}
+                              className="p-2.5 bg-[var(--primary-color)]/15 text-[var(--primary-color)] hover:bg-[var(--primary-color)] hover:text-white rounded-xl transition-all shrink-0"
+                              aria-label="دخول الكورس"
+                            >
                               <Play className="h-4 w-4 fill-current" />
                             </Link>
                           </div>
@@ -941,74 +1121,131 @@ export default function StudentDashboard() {
                   </div>
                 )}
 
-                {/* Recently Watched Tab */}
                 {activeTab === 'recent_watched' && (
                   <div>
                     {safeWatchHistory.length === 0 ? (
-                      <div className="text-center py-12 text-slate-500 text-xs font-light">لا يوجد محاضرات تمت مشاهدتها بعد.</div>
-                    ) : (
-                      <div className="overflow-x-auto rounded-2xl border border-border-color bg-background/30">
-                        <table className="w-full text-right border-collapse">
-                          <thead>
-                            <tr className="border-b border-border-color bg-background/50 text-[10px] font-bold text-slate-400">
-                              <th className="p-4">اسم المحاضرة / الفيديو</th>
-                              <th className="p-4">اسم الكورس</th>
-                              <th className="p-4 text-center">عدد المشاهدات</th>
-                              <th className="p-4 text-center">التقدم</th>
-                              <th className="p-4 text-left">آخر مشاهدة</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-color/50 text-xs">
-                            {safeWatchHistory.map((progress) => (
-                              <tr key={progress.id} className="hover:bg-background/80 transition-colors">
-                                <td className="p-4 font-black text-slate-200">{progress.video_title}</td>
-                                <td className="p-4 text-slate-400 font-semibold">{progress.course_title}</td>
-                                <td className="p-4 text-center font-bold text-brand-primary">{progress.views_count} مرات</td>
-                                <td className="p-4 text-center">
-                                  <span className="font-black text-slate-350 bg-background/60 px-2 py-0.5 rounded-lg border border-border-color">{progress.watched_percentage}%</span>
-                                </td>
-                                <td className="p-4 text-left text-slate-400">
-                                  {new Date(progress.updated_at).toLocaleDateString('ar-EG')}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                      <div className="text-center py-10 text-[var(--text-muted)] text-xs">
+                        لا يوجد محاضرات تمت مشاهدتها بعد.
                       </div>
+                    ) : (
+                      <>
+                        {/* Desktop table */}
+                        <div className="hidden md:block overflow-x-auto rounded-2xl border border-[var(--border-color)] bg-[var(--card-inner-bg)]/40">
+                          <table className="w-full text-right border-collapse">
+                            <thead>
+                              <tr className="border-b border-[var(--border-color)] text-[11px] font-bold text-[var(--text-muted)]">
+                                <th className="p-4">اسم المحاضرة / الفيديو</th>
+                                <th className="p-4">اسم الكورس</th>
+                                <th className="p-4 text-center">عدد المشاهدات</th>
+                                <th className="p-4 text-center">التقدم</th>
+                                <th className="p-4 text-left">آخر مشاهدة</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border-color)] text-xs">
+                              {safeWatchHistory.map((progress) => (
+                                <tr key={progress.id}>
+                                  <td className="p-4 font-black text-[var(--text-color)]">
+                                    {progress.video_title}
+                                  </td>
+                                  <td className="p-4 text-[var(--text-secondary)]">
+                                    {progress.course_title}
+                                  </td>
+                                  <td className="p-4 text-center font-bold text-[var(--primary-color)]">
+                                    <span dir="ltr">{progress.views_count}</span> مرات
+                                  </td>
+                                  <td className="p-4 text-center">
+                                    <span className="font-black px-2 py-0.5 rounded-lg bg-[var(--card-bg)] border border-[var(--border-color)]" dir="ltr">
+                                      {progress.watched_percentage}%
+                                    </span>
+                                  </td>
+                                  <td className="p-4 text-left text-[var(--text-muted)]">
+                                    {new Date(progress.updated_at).toLocaleDateString('ar-EG')}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile cards */}
+                        <div className="md:hidden space-y-3">
+                          {safeWatchHistory.map((progress) => (
+                            <div
+                              key={progress.id}
+                              className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-2 text-xs"
+                            >
+                              <div className="font-black text-[var(--text-color)]">
+                                {progress.video_title}
+                              </div>
+                              <div className="text-[var(--text-secondary)]">
+                                {progress.course_title}
+                              </div>
+                              <div className="flex items-center justify-between pt-2 border-t border-[var(--border-color)] text-[11px]">
+                                <span className="text-[var(--primary-color)] font-bold">
+                                  التقدم: <span dir="ltr">{progress.watched_percentage}%</span>
+                                </span>
+                                <span className="text-[var(--text-muted)]">
+                                  {new Date(progress.updated_at).toLocaleDateString('ar-EG')}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </div>
                 )}
 
-                {/* Upcoming Exams Tab */}
                 {activeTab === 'upcoming_exams' && (
                   <div>
                     {safeUpcomingExams.length === 0 ? (
-                      <div className="text-center py-12 text-slate-500 text-xs font-light">رائع! لا يوجد امتحانات معلقة حالياً.</div>
+                      <div className="text-center py-10 text-[var(--text-muted)] text-xs">
+                        رائع! لا يوجد امتحانات معلقة حالياً.
+                      </div>
                     ) : (
-                      <div className="space-y-4">
+                      <div className="space-y-3">
                         {safeUpcomingExams.map((exam) => (
-                          <div key={exam.id} className="bg-background/50 border border-border-color p-5 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:border-brand-primary/20 transition-all">
-                            <div className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-black ${
-                                  exam.type === 'homework' ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20' : 'bg-brand-primary/10 text-brand-primary border border-brand-primary/20'
-                                }`}>
-                                  {exam.type === 'homework' ? 'واجب منزلي' : exam.type === 'monthly_exam' ? 'امتحان شهري' : 'اختبار تفاعلي'}
+                          <div
+                            key={exam.id}
+                            className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
+                          >
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                                    exam.type === 'homework'
+                                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/25'
+                                      : 'bg-[var(--primary-color)]/15 text-[var(--primary-color)] border border-[var(--primary-color)]/25'
+                                  }`}
+                                >
+                                  {exam.type === 'homework'
+                                    ? 'واجب منزلي'
+                                    : exam.type === 'monthly_exam'
+                                      ? 'امتحان شهري'
+                                      : 'اختبار تفاعلي'}
                                 </span>
-                                <span className="text-[10px] text-slate-500 font-semibold">{exam.lesson?.unit?.course?.title} - {exam.lesson?.title}</span>
+                                <span className="text-[11px] text-[var(--text-muted)]">
+                                  {exam.lesson?.unit?.course?.title} - {exam.lesson?.title}
+                                </span>
                               </div>
-                              <h4 className="font-bold text-xs text-slate-200 mt-1">{exam.title}</h4>
-                              <p className="text-[10px] text-slate-500 font-semibold">المدة: {exam.time_limit_minutes} دقيقة | الدرجة القصوى: {exam.max_score} درجة</p>
+                              <h4 className="font-black text-sm text-[var(--text-color)]">
+                                {exam.title}
+                              </h4>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                المدة: <span dir="ltr">{exam.time_limit_minutes}</span> دقيقة | الدرجة
+                                القصوى: <span dir="ltr">{exam.max_score}</span>
+                              </p>
                             </div>
                             <button
+                              type="button"
                               onClick={() => {
                                 checkExamAvailability(exam.id).then((allowed) => {
                                   if (allowed) {
-                                    navigate(`/student/exams/${exam.id}`);
+                                    navigate(`/student/exams/${exam.id}`)
                                   }
                                 })
                               }}
-                              className="px-5 py-2.5 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-[10px] font-black shadow-md transition-all duration-200 cursor-pointer"
+                              className="px-5 py-2.5 bg-[var(--primary-color)] hover:brightness-110 text-white rounded-xl text-xs font-black transition-all cursor-pointer shrink-0"
                             >
                               ابدأ الحل الآن
                             </button>
@@ -1019,111 +1256,266 @@ export default function StudentDashboard() {
                   </div>
                 )}
 
-                {/* Exam History Tab */}
                 {activeTab === 'exam_history' && (
-                  <div>
-                    {safeExamHistory.length === 0 ? (
-                      <div className="text-center py-12 text-slate-500 text-xs font-light">لا يوجد سجل امتحانات محلولة حتى الآن.</div>
-                    ) : (
-                      <div className="overflow-x-auto rounded-2xl border border-border-color bg-background/30">
-                        <table className="w-full text-right border-collapse">
-                          <thead>
-                            <tr className="border-b border-border-color bg-background/50 text-[10px] font-bold text-slate-400">
-                              <th className="p-4">اسم الامتحان</th>
-                              <th className="p-4">الكورس</th>
-                              <th className="p-4 text-center">الدرجة</th>
-                              <th className="p-4 text-center">النسبة</th>
-                              <th className="p-4 text-left">التاريخ</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-color/50 text-xs">
-                            {safeExamHistory.map((attempt) => (
-                              <tr key={attempt.id} className="hover:bg-background/80 transition-colors">
-                                <td className="p-4 font-black text-slate-200">{attempt.exam_title}</td>
-                                <td className="p-4 text-slate-400 font-semibold">{attempt.course_title}</td>
-                                <td className="p-4 text-center font-bold text-slate-200">
-                                  {attempt.score !== null ? `${attempt.score} / ${attempt.max_score}` : 'لم ترصد بعد'}
-                                </td>
-                                <td className="p-4 text-center">
-                                  {attempt.percentage !== null ? (
-                                    <span className={`font-black px-2 py-0.5 rounded-lg text-[11px] ${
-                                      attempt.percentage >= 50 
-                                        ? 'text-brand-success bg-brand-primary/10 border border-brand-primary/20' 
-                                        : 'text-rose-500 bg-rose-500/10 border border-rose-500/20'
-                                    }`}>
-                                      {attempt.percentage}%
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-500 font-light">-</span>
-                                  )}
-                                </td>
-                                <td className="p-4 text-left text-slate-400 font-semibold">
-                                  {new Date(attempt.submitted_at).toLocaleDateString('ar-EG')}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <AttemptsList
+                    attempts={safeExamHistory}
+                    emptyLabel="لا يوجد سجل امتحانات محلولة حتى الآن."
+                    titleHeader="اسم الامتحان"
+                  />
                 )}
 
-                {/* Homework History Tab */}
                 {activeTab === 'homework_history' && (
-                  <div>
-                    {safeHomeworkHistory.length === 0 ? (
-                      <div className="text-center py-12 text-slate-500 text-xs font-light">لا يوجد واجبات تم تسليمها حتى الآن.</div>
-                    ) : (
-                      <div className="overflow-x-auto rounded-2xl border border-border-color bg-background/30">
-                        <table className="w-full text-right border-collapse">
-                          <thead>
-                            <tr className="border-b border-border-color bg-background/50 text-[10px] font-bold text-slate-400">
-                              <th className="p-4">اسم الواجب</th>
-                              <th className="p-4">الكورس</th>
-                              <th className="p-4 text-center">الدرجة</th>
-                              <th className="p-4 text-center">النسبة</th>
-                              <th className="p-4 text-left">التاريخ</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-color/50 text-xs">
-                            {safeHomeworkHistory.map((attempt) => (
-                              <tr key={attempt.id} className="hover:bg-background/80 transition-colors">
-                                <td className="p-4 font-black text-slate-200">{attempt.exam_title}</td>
-                                <td className="p-4 text-slate-400 font-semibold">{attempt.course_title}</td>
-                                <td className="p-4 text-center font-bold text-slate-200">
-                                  {attempt.score !== null ? `${attempt.score} / ${attempt.max_score}` : 'لم ترصد بعد'}
-                                </td>
-                                <td className="p-4 text-center">
-                                  {attempt.percentage !== null ? (
-                                    <span className={`font-black px-2 py-0.5 rounded-lg text-[11px] ${
-                                      attempt.percentage >= 50 
-                                        ? 'text-brand-success bg-brand-primary/10 border border-brand-primary/20' 
-                                        : 'text-rose-500 bg-rose-500/10 border border-rose-500/20'
-                                    }`}>
-                                      {attempt.percentage}%
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-500 font-light">-</span>
-                                  )}
-                                </td>
-                                <td className="p-4 text-left text-slate-400 font-semibold">
-                                  {new Date(attempt.submitted_at).toLocaleDateString('ar-EG')}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <AttemptsList
+                    attempts={safeHomeworkHistory}
+                    emptyLabel="لا يوجد واجبات تم تسليمها حتى الآن."
+                    titleHeader="اسم الواجب"
+                  />
                 )}
               </motion.div>
             </AnimatePresence>
           </div>
         </div>
-
       </div>
+
+      {/* ====================================
+          STAGE CHANGER MODAL
+          ==================================== */}
+      {stageModalOpen && (
+        <div
+          className="fixed inset-0 z-[1100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !savingStage && setStageModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl bg-[var(--card-bg)] border border-[var(--border-color)] p-6 shadow-2xl space-y-5 text-right"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[var(--primary-color)]/15 text-[var(--primary-color)] flex items-center justify-center">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[var(--text-color)]">
+                    تغيير المرحلة والصف الدراسي
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    سيتم تحديث الكورسات والباقات والامتحانات في الرئيسية فوراً
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingStage}
+                onClick={() => setStageModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[var(--text-secondary)] block">
+                  ١. اختر المرحلة الدراسية
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {activeStages.map((stage) => {
+                    const isActive = selectedStageId === stage.id
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStageId(stage.id)
+                          const firstGrade = activeGrades.find((g) => g.stage_id === stage.id)
+                          if (firstGrade) setSelectedGradeSlug(firstGrade.slug)
+                        }}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[var(--primary-color)] text-white border-transparent shadow-sm'
+                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                        }`}
+                      >
+                        {stage.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[var(--text-secondary)] block">
+                  ٢. اختر الصف / الفرقة الدراسية
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto">
+                  {gradesInSelectedStage.map((grade) => {
+                    const isActive = selectedGradeSlug === grade.slug
+                    return (
+                      <button
+                        key={grade.id || grade.slug}
+                        type="button"
+                        onClick={() => setSelectedGradeSlug(grade.slug)}
+                        className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                          isActive
+                            ? 'bg-[var(--primary-color)]/15 text-[var(--text-color)] border-[var(--primary-color)]'
+                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                        }`}
+                      >
+                        <span>{grade.name}</span>
+                        {isActive && <CheckCircle2 className="w-4 h-4 text-[var(--primary-color)] shrink-0" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-color)]">
+              <button
+                type="button"
+                disabled={savingStage}
+                onClick={() => setStageModalOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] text-xs font-bold text-[var(--text-secondary)] cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={savingStage || !selectedGradeSlug}
+                onClick={() => handleSaveStage()}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white text-xs font-black shadow-md inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {savingStage ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>جاري الحفظ...</span>
+                  </>
+                ) : (
+                  <span>حفظ المرحلة</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
+  )
+}
+
+function AttemptsList({
+  attempts,
+  emptyLabel,
+  titleHeader,
+}: {
+  attempts: Array<{
+    id: number
+    exam_title: string
+    course_title: string
+    score: number | null
+    max_score: number
+    percentage: number | null
+    submitted_at: string
+  }>
+  emptyLabel: string
+  titleHeader: string
+}) {
+  if (attempts.length === 0) {
+    return <div className="text-center py-10 text-[var(--text-muted)] text-xs">{emptyLabel}</div>
+  }
+
+  return (
+    <>
+      <div className="hidden md:block overflow-x-auto rounded-2xl border border-[var(--border-color)] bg-[var(--card-inner-bg)]/40">
+        <table className="w-full text-right border-collapse">
+          <thead>
+            <tr className="border-b border-[var(--border-color)] text-[11px] font-bold text-[var(--text-muted)]">
+              <th className="p-4">{titleHeader}</th>
+              <th className="p-4">الكورس</th>
+              <th className="p-4 text-center">الدرجة</th>
+              <th className="p-4 text-center">النسبة</th>
+              <th className="p-4 text-left">التاريخ</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-color)] text-xs">
+            {attempts.map((attempt) => (
+              <tr key={attempt.id}>
+                <td className="p-4 font-black text-[var(--text-color)]">{attempt.exam_title}</td>
+                <td className="p-4 text-[var(--text-secondary)]">{attempt.course_title}</td>
+                <td className="p-4 text-center font-bold text-[var(--text-color)]">
+                  {attempt.score !== null ? (
+                    <span dir="ltr">
+                      {attempt.score} / {attempt.max_score}
+                    </span>
+                  ) : (
+                    'لم ترصد بعد'
+                  )}
+                </td>
+                <td className="p-4 text-center">
+                  {attempt.percentage !== null ? (
+                    <span
+                      dir="ltr"
+                      className={`font-black px-2 py-0.5 rounded-lg text-[11px] inline-block ${
+                        attempt.percentage >= 50
+                          ? 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/25'
+                          : 'text-rose-400 bg-rose-500/10 border border-rose-500/25'
+                      }`}
+                    >
+                      {attempt.percentage}%
+                    </span>
+                  ) : (
+                    <span className="text-[var(--text-muted)]">-</span>
+                  )}
+                </td>
+                <td className="p-4 text-left text-[var(--text-muted)]">
+                  {new Date(attempt.submitted_at).toLocaleDateString('ar-EG')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Mobile Cards */}
+      <div className="md:hidden space-y-3">
+        {attempts.map((attempt) => (
+          <div
+            key={attempt.id}
+            className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-2 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-black text-[var(--text-color)]">{attempt.exam_title}</div>
+              {attempt.percentage !== null && (
+                <span
+                  dir="ltr"
+                  className={`font-black px-2 py-0.5 rounded-lg text-[11px] shrink-0 ${
+                    attempt.percentage >= 50
+                      ? 'text-emerald-400 bg-emerald-500/10'
+                      : 'text-rose-400 bg-rose-500/10'
+                  }`}
+                >
+                  {attempt.percentage}%
+                </span>
+              )}
+            </div>
+            <div className="text-[var(--text-secondary)]">{attempt.course_title}</div>
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-color)] text-[11px] text-[var(--text-muted)]">
+              <span>
+                الدرجة:{' '}
+                {attempt.score !== null ? (
+                  <span dir="ltr" className="font-bold text-[var(--text-color)]">
+                    {attempt.score} / {attempt.max_score}
+                  </span>
+                ) : (
+                  'لم ترصد بعد'
+                )}
+              </span>
+              <span>{new Date(attempt.submitted_at).toLocaleDateString('ar-EG')}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

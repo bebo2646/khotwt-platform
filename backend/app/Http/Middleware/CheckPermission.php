@@ -15,12 +15,18 @@ class CheckPermission
     {
         $user = $request->user();
 
+        $notFoundPayload = [
+            'message' => 'نقطة النهاية المطلوبة غير موجودة على المنصة.',
+            'code' => 'ENDPOINT_NOT_FOUND',
+            'status' => 404,
+            'request_id' => \App\Services\SecurityMonitoringService::getRequestId($request),
+        ];
+
         if (!$user) {
-            \Illuminate\Support\Facades\Log::info('CheckPermission: Unauthenticated request');
-            return response()->json(['message' => 'Unauthenticated.'], 401);
+            return response()->json($notFoundPayload, 404);
         }
 
-        if ($user->status === 'disabled') {
+        if ($user->approval_status === 'disabled') {
             return response()->json(['message' => 'Your account has been deactivated. Please contact support.'], 403);
         }
 
@@ -28,9 +34,9 @@ class CheckPermission
             return $next($request);
         }
 
-        // Verify if user is admin
+        // Non-admins hitting admin-protected endpoints receive 404 (identical to missing route)
         if (!$user->isAdmin()) {
-            return response()->json(['message' => 'عذراً، هذا الإجراء متاح فقط للمشرفين.'], 403);
+            return response()->json($notFoundPayload, 404);
         }
 
         // Flatten comma or pipe separated permissions

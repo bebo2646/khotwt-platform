@@ -12,7 +12,9 @@ export interface UserProfile {
   avatar?: string
   subject?: string
   grades?: string[]
-  status: 'active' | 'disabled'
+  approval_status: 'pending' | 'approved' | 'rejected' | 'disabled'
+  rejection_reason?: string | null
+  has_active_subscription?: boolean
   must_change_password: boolean
   is_super?: boolean
   is_super_admin?: boolean

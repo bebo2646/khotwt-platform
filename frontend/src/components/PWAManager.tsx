@@ -120,18 +120,19 @@ export default function PWAManager() {
     }
 
     if ('serviceWorker' in navigator) {
-      // Check if there was already an active controller when the page loaded.
-      // If there was no controller, this is the initial registration - DO NOT RELOAD.
-      const hadController = !!navigator.serviceWorker.controller
-
       navigator.serviceWorker.register('/sw.js')
         .then((reg) => {
           setSwRegistration(reg)
 
+          // If a new worker is already waiting, show the update banner
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            setUpdateAvailable(true)
+          }
+
           // Architecture ready for future push notifications
           preparePushNotifications(reg)
 
-          // Check for updates periodically
+          // Check for updates without auto-reloading
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing
             if (newWorker) {
@@ -146,21 +147,6 @@ export default function PWAManager() {
         .catch((err) => {
           console.error('[PWA] Service Worker registration failed:', err)
         })
-
-      // Reload the page only when active service worker changes on an ACTUAL UPDATE
-      let refreshing = false
-      const handleControllerChange = () => {
-        if (!refreshing && hadController) {
-          refreshing = true
-          window.location.reload()
-        }
-      }
-
-      navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange)
-
-      return () => {
-        navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange)
-      }
     }
   }, [])
 
@@ -224,10 +210,25 @@ export default function PWAManager() {
     localStorage.setItem('pwa-install-dismissed', 'true')
   }
 
-  // Handle Update Action
+  // Handle Update Action (only path that activates waiting worker and reloads once)
+  const updateTriggeredRef = React.useRef(false)
   const handleUpdateClick = () => {
-    if (swRegistration && swRegistration.waiting) {
-      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' })
+    if (updateTriggeredRef.current) return
+    updateTriggeredRef.current = true
+    setUpdateAvailable(false)
+
+    const waitingWorker = swRegistration?.waiting
+    if (waitingWorker && 'serviceWorker' in navigator) {
+      let reloaded = false
+      const reloadOnce = () => {
+        if (reloaded) return
+        reloaded = true
+        window.location.reload()
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true })
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' })
+      // Safety fallback in case controllerchange doesn't fire within 1.5s
+      setTimeout(reloadOnce, 1500)
     } else {
       window.location.reload()
     }

@@ -58,6 +58,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Maintenance mode layout states
   const [isMaintenanceActive, setIsMaintenanceActive] = useState(false)
+  const [pendingTeacherRequestsCount, setPendingTeacherRequestsCount] = useState<number>(0)
 
   const checkMaintenance = async () => {
     try {
@@ -143,6 +144,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     const path = location.pathname
     if (path.startsWith('/admin/dashboard')) return 'لوحة التحكم العامة'
     if (path.startsWith('/admin/teachers/create')) return 'إضافة معلم جديد'
+    if (path.startsWith('/admin/teacher-requests')) return 'طلبات المدرسين'
     if (path.startsWith('/admin/teachers') && path.includes('subscription')) return 'تعديل اشتراك المعلم'
     if (path.startsWith('/admin/teacher-activity')) return 'سجل ومراقبة نشاط المعلمين'
     if (path.startsWith('/admin/teachers')) return 'إدارة شؤون المعلمين'
@@ -167,6 +169,35 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   const isSuper = !!user?.is_super_admin || !!user?.is_super
   const hasPerm = (perm: string) => isSuper || (!!user?.permissions && user.permissions.includes(perm))
 
+  useEffect(() => {
+    if (!hasPerm('teachers.manage')) return
+    let active = true
+    const loadPendingTeacherCount = () => {
+      API.get('/admin/teacher-requests/count')
+        .then((res) => {
+          if (active) {
+            setPendingTeacherRequestsCount(Number(res.data?.pending_count ?? 0))
+          }
+        })
+        .catch(() => {})
+    }
+    loadPendingTeacherCount()
+
+    const handleCountUpdated = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (typeof detail === 'number') {
+        setPendingTeacherRequestsCount(detail)
+      } else {
+        loadPendingTeacherCount()
+      }
+    }
+    window.addEventListener('elm_teacher_requests_updated', handleCountUpdated)
+    return () => {
+      active = false
+      window.removeEventListener('elm_teacher_requests_updated', handleCountUpdated)
+    }
+  }, [isSuper, user?.permissions])
+
   // Navigation Definitions
   const navGroups = [
     {
@@ -188,6 +219,13 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
           path: '/admin/teachers',
           icon: <Users className="w-5 h-5 shrink-0" />,
           visible: hasPerm('teachers.manage')
+        },
+        {
+          label: 'طلبات المدرسين',
+          path: '/admin/teacher-requests',
+          icon: <UserCheck className="w-5 h-5 shrink-0" />,
+          visible: hasPerm('teachers.manage'),
+          badgeCount: pendingTeacherRequestsCount
         },
         {
           label: 'نشاط المعلمين',
@@ -353,18 +391,30 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                 {visibleItems.map((item, iIdx) => {
                   const active = isRouteActive(item.path)
                   return (
-                    <Link
+                      <Link
                       key={iIdx}
                       to={item.path}
-                      className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 border ${
+                      className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 border ${
                         active 
                           ? 'bg-brand-primary/10 text-brand-primary border-brand-primary/30 shadow-[0_0_15px_rgba(99,102,241,0.1)]' 
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:bg-[var(--bg-color)]/60 border-transparent hover:border-[var(--border-color)]'
-                      } ${sidebarCollapsed ? 'justify-center' : ''}`}
+                      } ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}
                       title={sidebarCollapsed ? item.label : undefined}
                     >
-                      {item.icon}
-                      {!sidebarCollapsed && <span>{item.label}</span>}
+                      <span className="flex items-center gap-3 min-w-0">
+                        {item.icon}
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </span>
+                      {typeof (item as any).badgeCount === 'number' && (item as any).badgeCount > 0 && (
+                        <span
+                          dir="ltr"
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-slate-950 shrink-0 ${
+                            sidebarCollapsed ? 'absolute -top-1 -left-1 px-1.5' : ''
+                          }`}
+                        >
+                          {(item as any).badgeCount}
+                        </span>
+                      )}
                     </Link>
                   )
                 })}

@@ -26,7 +26,8 @@ import API from '../services/api'
 import { useAuthStore } from '../store/authStore'
 import { useModalStore } from '../store/modalStore'
 import SEO from '../components/SEO'
-import { formatGradeName, formatSubjectName } from '../utils/formatters'
+import { formatGradeName, formatSubjectName, formatCurrencyEGP } from '../utils/formatters'
+import { useSubmitGuard } from '../hooks/useSubmitGuard'
 
 interface MonthlyExam {
   id: number
@@ -107,7 +108,7 @@ export default function MonthlyExams() {
 
   // Purchase Modal State
   const [purchasingExam, setPurchasingExam] = useState<MonthlyExam | null>(null)
-  const [isPurchasing, setIsPurchasing] = useState(false)
+  const { submitting: isPurchasing, run: runExamPurchase } = useSubmitGuard({ keyPrefix: 'exam_purchase' })
   const [userWalletBalance, setUserWalletBalance] = useState<number | null>(null)
 
   const fetchExams = async () => {
@@ -201,19 +202,20 @@ export default function MonthlyExams() {
   // Execute Purchase
   const confirmPurchase = async () => {
     if (!purchasingExam) return
-    setIsPurchasing(true)
-    try {
-      const res = await API.post(`/monthly-exams/${purchasingExam.id}/purchase`)
-      showToast(res.data?.message || 'تم شراء الامتحان بنجاح!', 'success')
-      setPurchasingExam(null)
-      fetchExams()
-      fetchWallet()
-    } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'فشلت عملية الشراء.'
-      showToast(msg, 'error')
-    } finally {
-      setIsPurchasing(false)
-    }
+    await runExamPurchase(async (idempotencyKey) => {
+      try {
+        const res = await API.post(`/monthly-exams/${purchasingExam.id}/purchase`, {}, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+        showToast(res.data?.message || 'تم شراء الامتحان بنجاح!', 'success')
+        setPurchasingExam(null)
+        fetchExams()
+        fetchWallet()
+      } catch (err: any) {
+        const msg = err.response?.data?.message || err.message || 'فشلت عملية الشراء.'
+        showToast(msg, 'error')
+      }
+    })
   }
 
   return (
@@ -487,7 +489,7 @@ export default function MonthlyExams() {
                         className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
                       >
                         <Lock className="w-4 h-4" />
-                        <span>شراء الامتحان ({priceNum} ج.م)</span>
+                        <span>شراء الامتحان (<span className="tabular-money">{formatCurrencyEGP(priceNum)}</span>)</span>
                       </button>
                     )}
                   </div>
@@ -532,12 +534,12 @@ export default function MonthlyExams() {
               <div className="bg-[var(--bg-color)]/80 border border-[var(--border-color)] rounded-2xl p-4 space-y-2 text-xs">
                 <div className="flex justify-between items-center text-[var(--text-secondary)]">
                   <span>سعر الامتحان الشهري:</span>
-                  <span className="text-foreground font-black text-sm">{purchasingExam.price} ج.م</span>
+                  <span className="text-foreground font-black text-sm tabular-money">{formatCurrencyEGP(purchasingExam.price)}</span>
                 </div>
                 <div className="flex justify-between items-center text-[var(--text-secondary)]">
                   <span>رصيد محفظتك الحالي:</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm">
-                    {userWalletBalance !== null ? `${userWalletBalance.toFixed(2)} ج.م` : '...'}
+                  <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm tabular-money">
+                    {userWalletBalance !== null ? formatCurrencyEGP(userWalletBalance) : '...'}
                   </span>
                 </div>
                 {userWalletBalance !== null && userWalletBalance < parseFloat(String(purchasingExam.price)) && (

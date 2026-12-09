@@ -1,3 +1,5 @@
+import { formatCurrencyEGP } from './formatters'
+
 export interface CourseForPricing {
   price: string | number;
   enable_discount?: boolean;
@@ -37,9 +39,9 @@ export function getCourseDisplayPrice(course: CourseForPricing): DisplayPriceInf
     }
   }
   
-  const formattedOriginalPrice = price === 0 ? 'مجاني' : `${price} ج.م`;
-  const formattedFinalPrice = finalPrice === 0 ? 'مجاني' : `${finalPrice} ج.م`;
-  const discountText = discountType === 'percentage' ? `${discountVal}% خصم` : `${discountVal} ج.م خصم`;
+  const formattedOriginalPrice = price === 0 ? 'مجاني' : formatCurrencyEGP(price);
+  const formattedFinalPrice = finalPrice === 0 ? 'مجاني' : formatCurrencyEGP(finalPrice);
+  const discountText = discountType === 'percentage' ? `${discountVal}% خصم` : `${formatCurrencyEGP(discountVal)} خصم`;
   
   return {
     originalPrice: price,

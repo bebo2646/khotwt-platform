@@ -152,7 +152,7 @@ export default function DepartmentDetail() {
   }
 
   return (
-    <div className="min-h-screen bg-background py-10 space-y-12 text-right" dir="rtl">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-background py-10 space-y-12 text-right" dir="rtl">
       <SEO 
         title={`${department?.name || 'القسم'} | منصة خطوتك`}
         description={department?.description || `تصفح كورسات ومعلمي قسم ${department?.name} على منصة خطوتك التعليمية.`}
@@ -165,12 +165,12 @@ export default function DepartmentDetail() {
             ==================================== */}
         <div className="space-y-4">
           {/* Breadcrumb back */}
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
-            <Link to="/" className="hover:text-brand-primary transition-colors">الرئيسية</Link>
-            <span>/</span>
-            <Link to="/departments" className="hover:text-brand-primary transition-colors">الأقسام</Link>
-            <span>/</span>
-            <span className="text-brand-primary">{department?.name}</span>
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-400 min-w-0 max-w-full overflow-hidden">
+            <Link to="/" className="hover:text-brand-primary transition-colors shrink-0">الرئيسية</Link>
+            <span className="shrink-0">/</span>
+            <Link to="/departments" className="hover:text-brand-primary transition-colors shrink-0">الأقسام</Link>
+            <span className="shrink-0">/</span>
+            <span className="text-brand-primary truncate min-w-0 flex-1" title={department?.name}>{department?.name}</span>
           </div>
 
           {/* Hero Banner */}
@@ -183,9 +183,9 @@ export default function DepartmentDetail() {
                 <IconComp className="h-10 w-10 sm:h-12 sm:w-12" />
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <h1 className="text-2xl sm:text-4xl font-black text-foreground">{department?.name}</h1>
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center flex-wrap gap-3 min-w-0">
+                  <h1 className="text-2xl sm:text-4xl font-black text-foreground min-w-0 break-words">{department?.name}</h1>
                   {department?.badge && (
                     <span className="px-3 py-1 bg-brand-primary/10 border border-brand-primary/20 text-brand-primary text-[10px] font-black rounded-full">
                       {department.badge}
@@ -218,7 +218,7 @@ export default function DepartmentDetail() {
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-slate-950/80 border border-slate-800 p-4 rounded-2xl shadow-lg">
           
           {/* Tabs Switcher */}
-          <div className="flex items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800/80">
+          <div className="flex items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800/80 min-w-0 max-w-full overflow-x-auto no-scrollbar">
             <button
               onClick={() => setActiveTab('courses')}
               className={`flex items-center gap-2 px-5 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${

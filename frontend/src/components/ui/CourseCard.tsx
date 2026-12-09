@@ -4,7 +4,7 @@ import { CheckCircle, Clock, Calendar, Code, Monitor, Database, Atom, Globe, Meg
 import { getCourseDisplayPrice } from '../../utils/pricing'
 import { ensureHttps } from '../../utils/urls'
 import { useTaxonomyStore } from '../../store/taxonomyStore'
-import { toArabicNumerals } from '../../utils/formatters'
+import { toArabicNumerals, formatCurrencyEGP } from '../../utils/formatters'
 
 interface CourseCardProps {
   id: number
@@ -190,13 +190,13 @@ export default function CourseCard({
         </div>
 
         {/* Price Row */}
-        <div className="flex items-baseline gap-2.5 pt-1">
-          <span className="text-[21px] font-black text-[var(--accent-color)]">
-            {toArabicNumerals(numFinalPrice)} جنيه
+        <div className="flex items-baseline flex-wrap gap-2.5 pt-1">
+          <span className="text-[21px] font-black text-[var(--accent-color)] tabular-money">
+            {formatCurrencyEGP(numFinalPrice, { freeLabel: 'مجاني' })}
           </span>
           {hasDiscount && originalDisplayPrice && (
             <span className="text-[13px] font-semibold text-[var(--danger-color)] line-through">
-              بدلًا من {toArabicNumerals(originalDisplayPrice)} جنيه
+              بدلًا من <span className="tabular-money">{formatCurrencyEGP(originalDisplayPrice)}</span>
             </span>
           )}
         </div>
