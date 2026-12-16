@@ -1,4 +1,5 @@
 import React from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import API from '../../services/api'
 import { useModalStore } from '../../store/modalStore'
@@ -128,65 +129,167 @@ export default function TeachersList() {
   const [selectedPaymentStatus, setSelectedPaymentStatus] = React.useState('')
   const [selectedSubStatus, setSelectedSubStatus] = React.useState('')
   const [activeDropdownTeacherId, setActiveDropdownTeacherId] = React.useState<number | null>(null)
-  const [dropdownPosition, setDropdownPosition] = React.useState<{ top: number, left: number, isAbove: boolean } | null>(null)
+  const [dropdownPosition, setDropdownPosition] = React.useState<{ top: number; left: number; maxHeight: number; isAbove: boolean; ready: boolean } | null>(null)
   const [activeTeacher, setActiveTeacher] = React.useState<any>(null)
   const [dropdownSource, setDropdownSource] = React.useState<'desktop' | 'mobile'>('desktop')
+  const dropdownTriggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const dropdownMenuRef = React.useRef<HTMLDivElement | null>(null)
+
+  const closeDropdown = React.useCallback((restoreFocus = false) => {
+    const trigger = dropdownTriggerRef.current
+    setActiveDropdownTeacherId(null)
+    setDropdownPosition(null)
+    setActiveTeacher(null)
+    if (restoreFocus && trigger && document.contains(trigger)) {
+      trigger.focus()
+    }
+  }, [])
+
+  const computeDropdownPosition = React.useCallback((trigger: HTMLButtonElement, menuEl: HTMLDivElement | null) => {
+    const rect = trigger.getBoundingClientRect()
+    const margin = 12
+    const gap = 6
+    const menuWidth = menuEl ? Math.ceil(menuEl.getBoundingClientRect().width) : 232
+    const naturalHeight = menuEl ? Math.ceil(menuEl.scrollHeight) : 330
+    const maxViewportHeight = Math.max(180, window.innerHeight - margin * 2)
+    const menuHeight = Math.min(naturalHeight, maxViewportHeight)
+
+    const spaceBelow = window.innerHeight - rect.bottom - margin
+    const spaceAbove = rect.top - margin
+
+    let topVal = rect.bottom + gap
+    let isAbove = false
+
+    if (spaceBelow < menuHeight && spaceAbove >= spaceBelow) {
+      topVal = rect.top - menuHeight - gap
+      isAbove = true
+    }
+
+    if (topVal + menuHeight > window.innerHeight - margin) {
+      topVal = window.innerHeight - menuHeight - margin
+    }
+    if (topVal < margin) {
+      topVal = margin
+    }
+
+    // RTL-friendly horizontal anchoring:
+    // Anchor directly to the trigger button's left edge when opening inward toward the right has room
+    // (critical when the sticky actions column sits on the left edge in RTL); otherwise align right edges.
+    let leftVal: number
+    if (rect.left >= margin && rect.left + menuWidth <= window.innerWidth - margin) {
+      leftVal = rect.left
+    } else if (rect.right - menuWidth >= margin && rect.right <= window.innerWidth - margin) {
+      leftVal = rect.right - menuWidth
+    } else {
+      leftVal = Math.max(margin, Math.min(rect.left, window.innerWidth - menuWidth - margin))
+    }
+
+    return {
+      top: Math.round(topVal),
+      left: Math.round(leftVal),
+      maxHeight: maxViewportHeight,
+      isAbove,
+      ready: !!menuEl,
+    }
+  }, [])
 
   const handleDropdownToggle = (e: React.MouseEvent<HTMLButtonElement>, teacher: any, source: 'desktop' | 'mobile') => {
-    e.stopPropagation();
+    e.stopPropagation()
     if (activeDropdownTeacherId === teacher.id) {
-      setActiveDropdownTeacherId(null);
-      setDropdownPosition(null);
-      setActiveTeacher(null);
-    } else {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const menuHeight = source === 'desktop' ? 260 : 210;
-      const menuWidth = 192;
-      
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const spaceAbove = rect.top;
-      
-      let topVal = rect.bottom + 8;
-      let isAbove = false;
-      
-      if (spaceBelow < menuHeight && spaceAbove > menuHeight) {
-        topVal = rect.top - menuHeight - 8;
-        isAbove = true;
-      }
-      
-      let leftVal = rect.right - menuWidth;
-      
-      if (leftVal < 16) {
-        leftVal = 16;
-      }
-      if (leftVal + menuWidth > window.innerWidth - 16) {
-        leftVal = window.innerWidth - menuWidth - 16;
-      }
-      
-      setDropdownPosition({ top: topVal, left: leftVal, isAbove });
-      setActiveDropdownTeacherId(teacher.id);
-      setActiveTeacher(teacher);
-      setDropdownSource(source);
+      closeDropdown(false)
+      return
     }
-  };
+    dropdownTriggerRef.current = e.currentTarget
+    setDropdownSource(source)
+    setActiveTeacher(teacher)
+    setActiveDropdownTeacherId(teacher.id)
+    setDropdownPosition(computeDropdownPosition(e.currentTarget, null))
+  }
 
+  // Re-measure actual portal menu dimensions after mount so flip/clamp uses real height & width
+  React.useLayoutEffect(() => {
+    if (!activeDropdownTeacherId || !dropdownTriggerRef.current || !dropdownMenuRef.current) return
+    const pos = computeDropdownPosition(dropdownTriggerRef.current, dropdownMenuRef.current)
+    setDropdownPosition(pos)
+    // Focus menu for keyboard accessibility
+    dropdownMenuRef.current.focus({ preventScroll: true })
+  }, [activeDropdownTeacherId, dropdownSource, computeDropdownPosition])
+
+  // Close on Escape, outside click, scroll, or resize
   React.useEffect(() => {
-    const handleScrollOrResize = () => {
-      setActiveDropdownTeacherId(null);
-      setDropdownPosition(null);
-      setActiveTeacher(null);
-    };
+    if (!activeDropdownTeacherId) return
 
-    if (activeDropdownTeacherId) {
-      window.addEventListener('scroll', handleScrollOrResize, true);
-      window.addEventListener('resize', handleScrollOrResize);
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        closeDropdown(true)
+        return
+      }
+      if (!dropdownMenuRef.current) return
+      const items = Array.from(
+        dropdownMenuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]')
+      )
+      if (items.length === 0) return
+      const currentIdx = items.indexOf(document.activeElement as HTMLElement)
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault()
+        const next = currentIdx < 0 || currentIdx >= items.length - 1 ? 0 : currentIdx + 1
+        items[next].focus()
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault()
+        const prev = currentIdx <= 0 ? items.length - 1 : currentIdx - 1
+        items[prev].focus()
+      } else if (ev.key === 'Home') {
+        ev.preventDefault()
+        items[0].focus()
+      } else if (ev.key === 'End') {
+        ev.preventDefault()
+        items[items.length - 1].focus()
+      } else if (ev.key === 'Tab') {
+        closeDropdown(false)
+      }
     }
+
+    const handleOutsideMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as Node
+      if (
+        dropdownMenuRef.current?.contains(target) ||
+        dropdownTriggerRef.current?.contains(target)
+      ) {
+        return
+      }
+      closeDropdown(false)
+    }
+
+    const handleScrollOrResize = (ev: Event) => {
+      if (dropdownMenuRef.current && ev.target instanceof Node && dropdownMenuRef.current.contains(ev.target)) {
+        return
+      }
+      const trigger = dropdownTriggerRef.current
+      if (!trigger || !document.contains(trigger)) {
+        closeDropdown(false)
+        return
+      }
+      const r = trigger.getBoundingClientRect()
+      if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+        closeDropdown(false)
+        return
+      }
+      setDropdownPosition(computeDropdownPosition(trigger, dropdownMenuRef.current))
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('mousedown', handleOutsideMouseDown)
+    window.addEventListener('scroll', handleScrollOrResize, true)
+    window.addEventListener('resize', handleScrollOrResize)
 
     return () => {
-      window.removeEventListener('scroll', handleScrollOrResize, true);
-      window.removeEventListener('resize', handleScrollOrResize);
-    };
-  }, [activeDropdownTeacherId]);
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('mousedown', handleOutsideMouseDown)
+      window.removeEventListener('scroll', handleScrollOrResize, true)
+      window.removeEventListener('resize', handleScrollOrResize)
+    }
+  }, [activeDropdownTeacherId, closeDropdown, computeDropdownPosition])
   
   // Bulk delete states
   const [showBulkDeleteModal, setShowBulkDeleteModal] = React.useState(false)
@@ -662,58 +765,58 @@ export default function TeachersList() {
       </div>
 
       {/* Statistics Section */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {/* Total Teachers Card */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
-          <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">إجمالي المعلمين</span>
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs text-[var(--text-secondary)] font-medium block">إجمالي المعلمين</span>
             <h3 className="text-2xl font-black text-[var(--text-color)]">{teachers.length}</h3>
           </div>
-          <div className="p-3 bg-[var(--primary-color)]/10 rounded-xl">
+          <div className="p-3 bg-[var(--primary-color)]/10 rounded-xl shrink-0">
             <Users className="w-6 h-6 text-[var(--primary-color)]" />
           </div>
         </div>
 
         {/* Active Teachers Card */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
-          <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">المعلمين النشطين</span>
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs text-[var(--text-secondary)] font-medium block">المعلمين النشطين</span>
             <h3 className="text-2xl font-black text-[var(--success-color)]">{teachers.filter(t => t.approval_status === 'approved').length}</h3>
           </div>
-          <div className="p-3 bg-[var(--success-color)]/10 rounded-xl">
+          <div className="p-3 bg-[var(--success-color)]/10 rounded-xl shrink-0">
             <ShieldCheck className="w-6 h-6 text-[var(--success-color)]" />
           </div>
         </div>
 
         {/* Expired Subscriptions Card */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
-          <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">اشتراكات منتهية</span>
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs text-[var(--text-secondary)] font-medium block">اشتراكات منتهية</span>
             <h3 className="text-2xl font-black text-[var(--danger-color)]">{teachers.filter(t => t.teacher_subscription?.status?.toLowerCase() === 'expired').length}</h3>
           </div>
-          <div className="p-3 bg-[var(--danger-color)]/10 rounded-xl">
+          <div className="p-3 bg-[var(--danger-color)]/10 rounded-xl shrink-0">
             <ShieldAlert className="w-6 h-6 text-[var(--danger-color)]" />
           </div>
         </div>
 
         {/* Revenue This Month Card (from money_ledger) */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
-          <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">إيرادات اشتراكات هذا الشهر</span>
-            <h3 className="text-2xl font-black text-[var(--success-color)] tabular-money">{formatCurrencyEGP(monthlySubscriptionRevenue)}</h3>
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs text-[var(--text-secondary)] font-medium block">إيرادات اشتراكات هذا الشهر</span>
+            <h3 className="text-xl xl:text-2xl font-black text-[var(--success-color)] tabular-money">{formatCurrencyEGP(monthlySubscriptionRevenue)}</h3>
           </div>
-          <div className="p-3 bg-[var(--success-color)]/10 rounded-xl">
+          <div className="p-3 bg-[var(--success-color)]/10 rounded-xl shrink-0">
             <DollarSign className="w-6 h-6 text-[var(--success-color)]" />
           </div>
         </div>
 
         {/* Teachers Near Expiry Card */}
-        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-6 rounded-2xl flex items-center justify-between shadow-sm">
-          <div className="space-y-1">
-            <span className="text-xs text-[var(--text-secondary)] font-medium">مدرسين أوشك اشتراكهم على الانتهاء</span>
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] p-5 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs text-[var(--text-secondary)] font-medium block">مدرسين أوشك اشتراكهم على الانتهاء</span>
             <h3 className="text-2xl font-black text-[var(--warning-color)]">{teachersNearExpiry}</h3>
           </div>
-          <div className="p-3 bg-[var(--warning-color)]/10 rounded-xl">
+          <div className="p-3 bg-[var(--warning-color)]/10 rounded-xl shrink-0">
             <AlertTriangle className="w-6 h-6 text-[var(--warning-color)]" />
           </div>
         </div>
@@ -725,7 +828,7 @@ export default function TeachersList() {
           <Filter className="w-4 h-4 text-[var(--primary-color)]" />
           تصفية وفلترة قائمة المعلمين
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
           {/* Search Input */}
           <div className="relative">
             <input
@@ -819,21 +922,21 @@ export default function TeachersList() {
         <>
           {/* Desktop Table View */}
           <div className="hidden lg:block bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs sm:text-sm">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-right text-xs sm:text-sm border-collapse">
                 <thead>
                   <tr className="bg-[var(--bg-color)]/20 border-b border-[var(--border-color)] text-[var(--text-secondary)] text-[10px] sm:text-xs">
-                    <th className="p-4 font-bold">المعلم</th>
-                    <th className="p-4 font-bold">التخصص والهاتف</th>
-                    <th className="p-4 font-bold">الباقة الحالية</th>
-                    <th className="p-4 font-bold">دورة الدفع</th>
-                    <th className="p-4 font-bold">حالة الاشتراك</th>
-                    <th className="p-4 font-bold">حالة السداد</th>
-                    <th className="p-4 font-bold">الطلاب النشطون</th>
-                    <th className="p-4 font-bold">السعة المتبقية</th>
-                    <th className="p-4 font-bold">التخزين</th>
-                    <th className="p-4 font-bold">الخصومات</th>
-                    <th className="p-4 font-bold text-center">خيارات</th>
+                    <th className="p-4 font-bold whitespace-nowrap">المعلم</th>
+                    <th className="p-4 font-bold whitespace-nowrap">التخصص والهاتف</th>
+                    <th className="p-4 font-bold whitespace-nowrap">الباقة الحالية</th>
+                    <th className="p-4 font-bold whitespace-nowrap">دورة الدفع</th>
+                    <th className="p-4 font-bold whitespace-nowrap">حالة الاشتراك</th>
+                    <th className="p-4 font-bold whitespace-nowrap">حالة السداد</th>
+                    <th className="p-4 font-bold whitespace-nowrap">الطلاب النشطون</th>
+                    <th className="p-4 font-bold whitespace-nowrap">السعة المتبقية</th>
+                    <th className="p-4 font-bold whitespace-nowrap">التخزين</th>
+                    <th className="p-4 font-bold whitespace-nowrap">الخصومات</th>
+                    <th className="p-3 font-bold text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">خيارات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-color)]">
@@ -954,22 +1057,34 @@ export default function TeachersList() {
                           )}
                         </td>
 
-                        {/* Actions menu dropdown */}
-                        <td className="p-4">
-                          <div className="flex justify-center items-center gap-1">
+                        {/* Actions menu dropdown (Sticky inset-inline-end — always visible and clickable) */}
+                        <td className="p-2.5 whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
+                          <div className="flex justify-center items-center gap-1.5 flex-nowrap">
                             <button
+                              type="button"
                               onClick={() => handleEditClick(t)}
                               title="تعديل بيانات المعلم"
-                              className="p-1.5 hover:bg-brand-primary/10 rounded-lg text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all flex items-center gap-1 text-xs font-bold"
+                              aria-label={`تعديل بيانات ${t.name}`}
+                              className="hidden 2xl:inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] hover:bg-brand-primary/10 rounded-xl text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all text-xs font-bold shrink-0"
                             >
-                              <Edit3 className="w-4 h-4 text-amber-500" />
-                              <span className="hidden xl:inline text-[11px]">تعديل</span>
+                              <Edit3 className="w-4 h-4 text-amber-500 shrink-0" />
+                              <span>تعديل</span>
                             </button>
                             <button
+                              type="button"
+                              data-teacher-actions-trigger
+                              aria-haspopup="menu"
+                              aria-expanded={activeDropdownTeacherId === t.id}
+                              aria-label={`خيارات المعلم ${t.name}`}
+                              title="المزيد من الخيارات"
                               onClick={(e) => handleDropdownToggle(e, t, 'desktop')}
-                              className="p-1.5 hover:bg-[var(--bg-color)] rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer transition-all"
+                              className={`inline-flex items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-xl border transition-all cursor-pointer ${
+                                activeDropdownTeacherId === t.id
+                                  ? 'bg-brand-primary/15 border-brand-primary/40 text-brand-primary'
+                                  : 'bg-[var(--bg-color)]/60 border-[var(--border-color)] text-[var(--text-color)] hover:bg-brand-primary/10 hover:border-brand-primary/30 hover:text-brand-primary'
+                              }`}
                             >
-                              <MoreVertical className="w-4 h-4" />
+                              <MoreVertical className="w-5 h-5 shrink-0" />
                             </button>
                           </div>
                         </td>
@@ -982,7 +1097,7 @@ export default function TeachersList() {
           </div>
 
           {/* Mobile Responsive Grid View */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 lg:hidden">
+          <div data-teachers-cards className="grid grid-cols-1 sm:grid-cols-2 gap-6 lg:hidden">
             {filteredTeachers.map((t: any) => {
               const planName = t.teacher_subscription?.plan?.name || 'Starter';
               const billing = t.teacher_subscription?.billing_period === 'annual' ? 'سنوي' : t.teacher_subscription?.billing_period === 'semi_annual' ? 'نصف سنوي' : t.teacher_subscription?.billing_period === 'quarterly' ? '3 أشهر' : 'شهري';
@@ -1868,193 +1983,111 @@ export default function TeachersList() {
         </div>
       )}
 
-      {/* Floating Action Dropdown Menu */}
-      {activeDropdownTeacherId && dropdownPosition && activeTeacher && (
+      {/* Floating Action Dropdown Menu (Portal + Collision Detection + Keyboard Accessible) */}
+      {activeDropdownTeacherId && dropdownPosition && activeTeacher && createPortal(
         <>
           {/* Backdrop for click away */}
-          <div 
-            className="fixed inset-0 z-40 bg-transparent" 
-            onClick={() => {
-              setActiveDropdownTeacherId(null);
-              setDropdownPosition(null);
-              setActiveTeacher(null);
-            }} 
+          <div
+            className="fixed inset-0 z-[1190] bg-transparent"
+            aria-hidden="true"
+            onClick={() => closeDropdown(false)}
           />
-          <div 
-            style={{ 
-              position: 'fixed', 
-              top: `${dropdownPosition.top}px`, 
+          <div
+            ref={dropdownMenuRef}
+            role="menu"
+            tabIndex={-1}
+            dir="rtl"
+            data-teacher-actions-menu
+            aria-label={`خيارات ${activeTeacher.name}`}
+            style={{
+              position: 'fixed',
+              top: `${dropdownPosition.top}px`,
               left: `${dropdownPosition.left}px`,
-              width: '192px'
+              width: '232px',
+              maxHeight: `${dropdownPosition.maxHeight}px`,
             }}
-            className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-xl py-2 shadow-2xl z-50 text-right animate-in fade-in slide-in-from-top-2 duration-200"
+            className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl py-2 shadow-[0_20px_50px_rgba(0,0,0,0.45)] z-[1200] text-right overflow-y-auto focus:outline-none"
           >
-            {dropdownSource === 'desktop' ? (
-              <>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <Award className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>عرض وإدارة الاشتراك</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    handleEditClick(activeTeacher);
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all text-right cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-amber-500" />
-                  <span>تعديل بيانات المعلم</span>
-                </button>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription?tab=payments`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>سجل الدفع والفواتير</span>
-                </Link>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription?tab=usage`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <HardDrive className="w-3.5 h-3.5 text-blue-500" />
-                  <span>تفاصيل الاستهلاك</span>
-                </Link>
-                <Link
-                  to={`/admin/teacher-activity?teacher_id=${activeTeacher.id}`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <Activity className="w-3.5 h-3.5 text-brand-primary" />
-                  <span>سجل ومراقبة النشاط</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    handleResetPasswordClick(activeTeacher);
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all text-right cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-purple-500" />
-                  <span>إعادة تعيين كلمة المرور</span>
-                </button>
-                <div className="border-t border-[var(--border-color)] my-1" />
-                <button
-                  onClick={() => {
-                    handleDeleteTeacherClick(activeTeacher);
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--danger-color)] hover:bg-[var(--danger-color)]/5 transition-all text-right cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-[var(--danger-color)]" />
-                  <span>حذف حساب المعلم</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <Award className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>إدارة الاشتراك</span>
-                </Link>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription?tab=payments`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>سجل الدفع</span>
-                </Link>
-                <Link
-                  to={`/admin/teachers/${activeTeacher.id}/subscription?tab=usage`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <HardDrive className="w-3.5 h-3.5 text-blue-500" />
-                  <span>الاستهلاك</span>
-                </Link>
-                <Link
-                  to={`/admin/teacher-activity?teacher_id=${activeTeacher.id}`}
-                  onClick={() => {
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all"
-                >
-                  <Activity className="w-3.5 h-3.5 text-brand-primary" />
-                  <span>سجل ومراقبة النشاط</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    handleResetPasswordClick(activeTeacher);
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] transition-all text-right cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-purple-500" />
-                  <span>كلمة المرور</span>
-                </button>
-                <button
-                  onClick={() => {
-                    handleDeleteTeacherClick(activeTeacher);
-                    setActiveDropdownTeacherId(null);
-                    setDropdownPosition(null);
-                    setActiveTeacher(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-[var(--danger-color)] hover:bg-[var(--danger-color)]/5 transition-all text-right cursor-pointer border-t border-[var(--border-color)] mt-1"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-[var(--danger-color)]" />
-                  <span>حذف المعلم</span>
-                </button>
-              </>
-            )}
+            <div className="px-3.5 py-2 border-b border-[var(--border-color)] mb-1">
+              <div className="text-[11px] font-black text-[var(--text-color)] truncate">{activeTeacher.name}</div>
+              <div className="text-[10px] text-[var(--text-secondary)] truncate">{activeTeacher.email}</div>
+            </div>
+            <Link
+              role="menuitem"
+              to={`/admin/teachers/${activeTeacher.id}/subscription`}
+              onClick={() => closeDropdown(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all"
+            >
+              <Award className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span>عرض وإدارة الاشتراك</span>
+            </Link>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleEditClick(activeTeacher)
+                closeDropdown(false)
+              }}
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all text-right cursor-pointer"
+            >
+              <Edit3 className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>تعديل بيانات المعلم</span>
+            </button>
+            <Link
+              role="menuitem"
+              to={`/admin/teachers/${activeTeacher.id}/subscription?tab=payments`}
+              onClick={() => closeDropdown(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all"
+            >
+              <DollarSign className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>سجل الدفع والفواتير</span>
+            </Link>
+            <Link
+              role="menuitem"
+              to={`/admin/teachers/${activeTeacher.id}/subscription?tab=usage`}
+              onClick={() => closeDropdown(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all"
+            >
+              <HardDrive className="w-4 h-4 text-blue-500 shrink-0" />
+              <span>تفاصيل الاستهلاك</span>
+            </Link>
+            <Link
+              role="menuitem"
+              to={`/admin/teacher-activity?teacher_id=${activeTeacher.id}`}
+              onClick={() => closeDropdown(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all"
+            >
+              <Activity className="w-4 h-4 text-brand-primary shrink-0" />
+              <span>سجل ومراقبة النشاط</span>
+            </Link>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleResetPasswordClick(activeTeacher)
+                closeDropdown(false)
+              }}
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--text-color)] hover:bg-[var(--bg-color)] focus:bg-[var(--bg-color)] focus:outline-none transition-all text-right cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4 text-purple-500 shrink-0" />
+              <span>إعادة تعيين كلمة المرور</span>
+            </button>
+            <div className="border-t border-[var(--border-color)] my-1.5" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleDeleteTeacherClick(activeTeacher)
+                closeDropdown(false)
+              }}
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[var(--danger-color)] hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none transition-all text-right cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4 text-[var(--danger-color)] shrink-0" />
+              <span>حذف حساب المعلم</span>
+            </button>
           </div>
-        </>
+        </>,
+        document.body
       )}
 
     </div>

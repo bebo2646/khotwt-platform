@@ -55,6 +55,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   
   const notifRef = React.useRef<HTMLDivElement>(null)
   const profileRef = React.useRef<HTMLDivElement>(null)
+  const desktopSidebarNavRef = React.useRef<HTMLDivElement>(null)
+  const mobileSidebarNavRef = React.useRef<HTMLDivElement>(null)
 
   // Maintenance mode layout states
   const [isMaintenanceActive, setIsMaintenanceActive] = useState(false)
@@ -154,6 +156,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     if (path.startsWith('/admin/monthly-exams')) return 'إدارة الامتحانات الشهرية'
     if (path.startsWith('/admin/subscriptions/requests')) return 'طلبات اشتراكات المعلمين'
     if (path.startsWith('/admin/codes')) return 'إدارة أكواد الشحن'
+    if (path.startsWith('/admin/finance/subscriptions')) return 'اشتراكات المعلمين (SaaS)'
+    if (path.startsWith('/admin/finance/balance-movements')) return 'حركات الأرصدة وكشف المحافظ'
     if (path.startsWith('/admin/financial')) return 'التحليلات المالية والأرباح'
     if (path.startsWith('/admin/reports')) return 'التقارير المالية والمبيعات'
     if (path.startsWith('/admin/notifications')) return 'إرسال الإشعارات الجماعية'
@@ -364,37 +368,94 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   ]
 
-  const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-slate-900/90 backdrop-blur-md border-l border-slate-800/80 select-none transition-all duration-300">
-      {/* Sidebar Header Logo */}
-      <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} px-6 h-16 border-b border-slate-800/80`}>
-        {!sidebarCollapsed ? (
-          <Link to="/admin/dashboard" className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
-            <span className="text-xl font-black text-foreground">خطوتك</span>
+  const isRouteActive = (path: string) => {
+    if (path === '/admin/dashboard') {
+      return location.pathname === '/admin' || location.pathname === '/admin/dashboard'
+    }
+    return location.pathname.startsWith(path)
+  }
+
+  // Auto-open settings submenu if current route belongs to it
+  useEffect(() => {
+    if (settingsSubmenu.some((s) => isRouteActive(s.path))) {
+      setSettingsOpen(true)
+    }
+  }, [location.pathname])
+
+  // Keep active sidebar item scrolled into view across route/collapse/drawer changes
+  useEffect(() => {
+    const scrollActiveIntoView = (container: HTMLDivElement | null) => {
+      if (!container) return
+      const activeEl = container.querySelector('[data-active="true"]') as HTMLElement | null
+      if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    }
+    const raf = window.requestAnimationFrame(() => {
+      scrollActiveIntoView(desktopSidebarNavRef.current)
+      if (mobileSidebarOpen) {
+        scrollActiveIntoView(mobileSidebarNavRef.current)
+      }
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [location.pathname, sidebarCollapsed, mobileSidebarOpen, settingsOpen])
+
+  const renderSidebarContent = (isMobileDrawer = false) => {
+    const collapsed = !isMobileDrawer && sidebarCollapsed
+    return (
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-slate-900/95 backdrop-blur-md border-l border-slate-800/80 select-none transition-all duration-300">
+      {/* Sidebar Header Logo (Fixed) */}
+      <div className={`shrink-0 flex items-center ${collapsed ? 'justify-center px-3' : 'justify-between px-5'} h-16 border-b border-slate-800/80`}>
+        {!collapsed ? (
+          <Link to="/admin/dashboard" className="flex items-center gap-2.5 min-w-0">
+            <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain shrink-0" />
+            <span className="text-xl font-black text-foreground truncate">خطوتك</span>
           </Link>
         ) : (
-          <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
+          <Link to="/admin/dashboard" aria-label="خطوتك" className="shrink-0">
+            <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
+          </Link>
         )}
         
-        {/* Collapse Button for desktop */}
-        <button 
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="hidden lg:flex items-center justify-center w-8 h-8 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[var(--text-secondary)] hover:text-brand-primary hover:border-brand-primary/30 transition-all cursor-pointer"
-        >
-          <ChevronLeft className={`w-4 h-4 transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
-        </button>
+        {/* Close button for mobile drawer */}
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="إغلاق القائمة الجانبية"
+            className="flex items-center justify-center w-9 h-9 rounded-xl border border-slate-800 bg-slate-950/60 text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        ) : (
+          /* Collapse Button for desktop */
+          <button
+            type="button"
+            data-sidebar-collapse-btn
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            aria-label={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
+            title={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
+            className="hidden lg:flex items-center justify-center w-8 h-8 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[var(--text-secondary)] hover:text-brand-primary hover:border-brand-primary/30 transition-all cursor-pointer shrink-0"
+          >
+            <ChevronLeft className={`w-4 h-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
+          </button>
+        )}
       </div>
 
-      {/* Navigation Group Items */}
-      <div className="flex-1 overflow-y-auto py-5 px-4 space-y-6 scrollbar-none">
+      {/* Navigation Group Items (Scrollable Middle) */}
+      <nav
+        ref={isMobileDrawer ? mobileSidebarNavRef : desktopSidebarNavRef}
+        data-admin-sidebar-nav
+        aria-label="التنقل الرئيسي للإدارة"
+        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain admin-sidebar-scroll py-4 ${collapsed ? 'px-2' : 'px-3.5'} space-y-5`}
+      >
         {navGroups.map((group, gIdx) => {
           const visibleItems = group.items.filter(i => i.visible)
           if (visibleItems.length === 0) return null
 
           return (
-            <div key={gIdx} className="space-y-2">
-              {!sidebarCollapsed && (
+            <div key={gIdx} className="space-y-1.5">
+              {!collapsed && (
                 <span className="px-3 text-[10px] font-black text-slate-500 uppercase tracking-widest block">
                   {group.label}
                 </span>
@@ -403,25 +464,27 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                 {visibleItems.map((item, iIdx) => {
                   const active = isRouteActive(item.path)
                   return (
-                      <Link
+                    <Link
                       key={iIdx}
                       to={item.path}
-                      className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 border ${
+                      data-active={active ? 'true' : undefined}
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative flex items-center gap-3 ${collapsed ? 'px-2 justify-center' : 'px-3.5 justify-between'} py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 border ${
                         active 
                           ? 'bg-brand-primary/10 text-brand-primary border-brand-primary/30 shadow-[0_0_15px_rgba(99,102,241,0.1)]' 
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:bg-[var(--bg-color)]/60 border-transparent hover:border-[var(--border-color)]'
-                      } ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}
-                      title={sidebarCollapsed ? item.label : undefined}
+                      }`}
+                      title={collapsed ? item.label : undefined}
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         {item.icon}
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        {!collapsed && <span className="truncate">{item.label}</span>}
                       </span>
                       {typeof (item as any).badgeCount === 'number' && (item as any).badgeCount > 0 && (
                         <span
                           dir="ltr"
                           className={`px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-slate-950 shrink-0 ${
-                            sidebarCollapsed ? 'absolute -top-1 -left-1 px-1.5' : ''
+                            collapsed ? 'absolute -top-1 -left-1 px-1.5' : ''
                           }`}
                         >
                           {(item as any).badgeCount}
@@ -437,24 +500,26 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
         {/* Settings Group */}
         {settingsSubmenu.filter(s => s.visible).length > 0 && (
-          <div className="space-y-2">
-            {!sidebarCollapsed && (
+          <div className="space-y-1.5 pb-2">
+            {!collapsed && (
               <span className="px-3 text-[10px] font-black text-slate-500 uppercase tracking-widest block">
                 النظام والإعدادات
               </span>
             )}
             <div className="space-y-1">
-              {!sidebarCollapsed ? (
+              {!collapsed ? (
                 <>
                   <button
+                    type="button"
                     onClick={() => setSettingsOpen(!settingsOpen)}
+                    aria-expanded={settingsOpen}
                     className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 text-[var(--text-secondary)] hover:text-[var(--text-color)] hover:bg-[var(--bg-color)]/60 border border-transparent hover:border-[var(--border-color)] cursor-pointer`}
                   >
                     <div className="flex items-center gap-3">
                       <Settings className="w-5 h-5 shrink-0" />
                       <span>إعدادات المنصة</span>
                     </div>
-                    {settingsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    {settingsOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                   </button>
                   {settingsOpen && (
                     <div className="mr-4 pr-3 border-r border-slate-800/80 mt-1 space-y-1 animate-slide-down">
@@ -464,6 +529,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                           <Link
                             key={sIdx}
                             to={subItem.path}
+                            data-active={active ? 'true' : undefined}
+                            aria-current={active ? 'page' : undefined}
                             className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 border ${
                               active 
                                 ? 'text-brand-primary bg-brand-primary/10 border-brand-primary/20' 
@@ -485,6 +552,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                     <Link
                       key={sIdx}
                       to={subItem.path}
+                      data-active={active ? 'true' : undefined}
+                      aria-current={active ? 'page' : undefined}
                       className={`flex items-center justify-center p-2.5 rounded-xl transition-all duration-200 border ${
                         active 
                           ? 'bg-brand-primary/10 text-brand-primary border-brand-primary/30 shadow-md' 
@@ -500,29 +569,24 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             </div>
           </div>
         )}
-      </div>
+      </nav>
 
-      {/* Logout Footer Button */}
-      <div className="p-4 border-t border-slate-800/80">
+      {/* Logout Footer Button (Fixed) */}
+      <div className="shrink-0 p-3.5 border-t border-slate-800/80">
         <button
+          type="button"
           onClick={handleLogout}
           className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-rose-500 hover:text-white hover:bg-rose-500/10 transition-all cursor-pointer ${
-            sidebarCollapsed ? 'justify-center' : ''
+            collapsed ? 'justify-center px-2' : ''
           }`}
-          title={sidebarCollapsed ? 'تسجيل الخروج' : undefined}
+          title={collapsed ? 'تسجيل الخروج' : undefined}
         >
           <LogOut className="w-5 h-5 shrink-0" />
-          {!sidebarCollapsed && <span>تسجيل الخروج</span>}
+          {!collapsed && <span>تسجيل الخروج</span>}
         </button>
       </div>
     </div>
-  )
-
-  const isRouteActive = (path: string) => {
-    if (path === '/admin/dashboard') {
-      return location.pathname === '/admin' || location.pathname === '/admin/dashboard'
-    }
-    return location.pathname.startsWith(path)
+    )
   }
 
   return (
@@ -530,11 +594,11 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
       
       {/* 1. Desktop Sidebar */}
       <aside 
-        className={`hidden lg:block fixed right-0 top-0 bottom-0 z-45 transition-all duration-300 ${
+        className={`hidden lg:flex lg:flex-col fixed right-0 top-0 bottom-0 h-dvh z-45 transition-all duration-300 ${
           sidebarCollapsed ? 'w-20' : 'w-[280px]'
         }`}
       >
-        {renderSidebarContent()}
+        {renderSidebarContent(false)}
       </aside>
 
       {/* 2. Mobile Drawer Sidebar */}
@@ -547,23 +611,15 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
           />
           {/* Drawer Body */}
-          <aside className="fixed top-0 right-0 w-[280px] max-w-xs h-full bg-slate-900 border-l border-slate-800 animate-slide-in-right z-[1000] flex flex-col">
-            <button 
-              onClick={() => setMobileSidebarOpen(false)}
-              className="absolute left-4 top-4 p-1.5 rounded-lg border border-slate-800 bg-slate-950 text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="h-full pt-4">
-              {renderSidebarContent()}
-            </div>
+          <aside className="fixed top-0 right-0 w-[280px] max-w-[85vw] h-dvh bg-slate-900 border-l border-slate-800 animate-slide-in-right z-[1000] flex flex-col overflow-hidden">
+            {renderSidebarContent(true)}
           </aside>
         </>
       )}
 
       {/* 3. Main Content Wrapper */}
       <div 
-        className={`flex flex-col flex-1 w-full min-h-screen transition-all duration-300 ${
+        className={`flex flex-col flex-1 min-w-0 w-full min-h-screen transition-all duration-300 ${
           sidebarCollapsed ? 'lg:pr-20' : 'lg:pr-[280px]'
         }`}
       >
@@ -672,7 +728,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         </header>
 
         {/* 4. Page Content area */}
-        <main className="flex-1 w-full p-6 sm:p-8 md:p-10 max-w-[1600px] mx-auto overflow-y-auto space-y-6">
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 md:p-8 max-w-[1600px] mx-auto space-y-6">
           {isMaintenanceActive && (
             <div className="flex items-center justify-between gap-3 p-4 bg-amber-500/10 border border-amber-500/25 text-amber-500 rounded-2xl max-h-[56px] overflow-hidden select-none text-right" dir="rtl">
               <div className="flex items-center gap-3">

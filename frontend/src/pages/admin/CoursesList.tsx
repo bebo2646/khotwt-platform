@@ -249,7 +249,7 @@ export default function CoursesList() {
                   <th className="p-4 sm:p-6 font-semibold">السعر</th>
                   <th className="p-4 sm:p-6 font-semibold">المشتركون</th>
                   <th className="p-4 sm:p-6 font-semibold">الحالة</th>
-                  <th className="p-4 sm:p-6 font-semibold">خيارات</th>
+                  <th className="p-4 sm:p-5 font-semibold whitespace-nowrap text-center admin-table-sticky-actions border-r border-[var(--border-color)]">خيارات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)] text-slate-300">
@@ -312,28 +312,31 @@ export default function CoursesList() {
                     </td>
 
                     {/* Actions */}
-                    <td className="p-4 sm:p-6">
-                      <div className="flex gap-2">
+                    <td className="p-3 sm:p-4 whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
+                      <div className="flex items-center justify-center gap-1.5 flex-nowrap">
                         <button
+                          type="button"
                           onClick={() => handleViewDetails(c)}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
                           title="عرض المنهج والدروس"
                         >
-                          <Eye className="h-4.5 w-4.5" />
+                          <Eye className="h-4 w-4 shrink-0" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleOpenLimitModal(c)}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-indigo-400 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-indigo-400 cursor-pointer"
                           title="حدود مشاهدة الكورس"
                         >
-                          <Settings className="h-4.5 w-4.5" />
+                          <Settings className="h-4 w-4 shrink-0" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => setDeleteCourseItem(c)}
-                          className="p-1.5 hover:bg-rose-500/10 rounded text-slate-400 hover:text-rose-500 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-rose-500/10 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
                           title="حذف الكورس"
                         >
-                          <Trash2 className="h-4.5 w-4.5" />
+                          <Trash2 className="h-4 w-4 shrink-0" />
                         </button>
                       </div>
                     </td>

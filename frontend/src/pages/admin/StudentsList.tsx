@@ -429,7 +429,7 @@ export default function StudentsList() {
                   <th className="p-4 sm:p-6 font-semibold">رصيد المحفظة</th>
                   <th className="p-4 sm:p-6 font-semibold">الكورسات المشترك بها</th>
                   <th className="p-4 sm:p-6 font-semibold">الحالة</th>
-                  <th className="p-4 sm:p-6 font-semibold">خيارات</th>
+                  <th className="p-4 sm:p-5 font-semibold whitespace-nowrap text-center admin-table-sticky-actions border-r border-[var(--border-color)]">خيارات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)] text-slate-300">
@@ -482,42 +482,46 @@ export default function StudentsList() {
                     </td>
 
                     {/* Options */}
-                    <td className="p-4 sm:p-6">
-                      <div className="flex gap-2">
+                    <td className="p-3 sm:p-4 whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
+                      <div className="flex items-center justify-center gap-1.5 flex-nowrap">
                         <button
+                          type="button"
                           onClick={() => handleViewStudentClick(st)}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
                           title="عرض إحصائيات الطالب"
                         >
-                          <Eye className="h-4.5 w-4.5" />
+                          <Eye className="h-4 w-4 shrink-0" />
                         </button>
                         <Link
                           to={`/admin/student-activity?student_id=${st.id}`}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-emerald-400 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-emerald-400 cursor-pointer"
                           title="سجل ومراقبة نشاط الطالب"
                         >
-                          <Activity className="h-4.5 w-4.5" />
+                          <Activity className="h-4 w-4 shrink-0" />
                         </Link>
                         <button
+                          type="button"
                           onClick={() => handleOpenStudentLimitModal(st)}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-indigo-400 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-indigo-400 cursor-pointer"
                           title="تعديل قيود مشاهدة الكورسات"
                         >
-                          <Settings className="h-4.5 w-4.5" />
+                          <Settings className="h-4 w-4 shrink-0" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleResetPasswordClick(st)}
-                          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
                           title="إعادة تعيين كلمة المرور"
                         >
-                          <KeyRound className="h-4.5 w-4.5" />
+                          <KeyRound className="h-4 w-4 shrink-0" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeleteStudentClick(st)}
-                          className="p-1.5 hover:bg-rose-500/10 rounded text-slate-400 hover:text-rose-500 cursor-pointer"
+                          className="inline-flex items-center justify-center w-9 h-9 shrink-0 hover:bg-rose-500/10 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
                           title="حذف حساب الطالب"
                         >
-                          <Trash2 className="h-4.5 w-4.5" />
+                          <Trash2 className="h-4 w-4 shrink-0" />
                         </button>
                       </div>
                     </td>

@@ -205,7 +205,7 @@ export default function Payouts() {
                   <th className="p-4 sm:p-5">غير نقدي (غير قابل للصرف)</th>
                   <th className="p-4 sm:p-5">المدفوعات السابقة</th>
                   <th className="p-4 sm:p-5">الرصيد النقدي القابل للصرف</th>
-                  <th className="p-4 sm:p-5 text-center">الإجراء</th>
+                  <th className="p-4 sm:p-5 text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">الإجراء</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
@@ -251,7 +251,7 @@ export default function Payouts() {
                       <td className="p-4 sm:p-5 font-black text-emerald-500 text-sm">
                         {parseFloat(String(teacher.pending_payout || 0)).toFixed(2)} ج.م
                       </td>
-                      <td className="p-4 sm:p-5 text-center">
+                      <td className="p-3 sm:p-4 text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
                         <button
                           onClick={() => {
                             setSelectedTeacher(teacher)

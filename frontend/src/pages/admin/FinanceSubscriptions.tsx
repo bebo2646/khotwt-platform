@@ -328,7 +328,7 @@ export default function FinanceSubscriptions() {
                   <th className="p-3.5 whitespace-nowrap">المستحق</th>
                   <th className="p-3.5 whitespace-nowrap">الحالة</th>
                   <th className="p-3.5 whitespace-nowrap">التأكيد / الطريقة</th>
-                  <th className="p-3.5 text-center whitespace-nowrap">إجراء</th>
+                  <th className="p-3.5 text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">إجراء</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
@@ -369,7 +369,7 @@ export default function FinanceSubscriptions() {
                       <td className="p-3.5 text-[11px] text-[var(--text-secondary)]">
                         {inv.confirmed_by_name ? `${inv.confirmed_by_name} (${inv.payment_method})` : '—'}
                       </td>
-                      <td className="p-3.5 text-center whitespace-nowrap">
+                      <td className="p-3.5 text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
                         {inv.raw_status === 'Pending' ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
