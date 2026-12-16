@@ -1073,7 +1073,7 @@ async function runPrerender() {
   });
   writePage(distDir, '/teacher', teacherLandingHtml);
 
-  // 9. Auth Pages (/login, /register) — noindex, follow so Google never picks /register over the homepage while preserving internal link flow back to /
+  // 9. Auth Pages (/login indexable for sitelink; /register noindex, follow and excluded from sitemap)
   const authPages = [
     {
       route: '/login',
@@ -1083,6 +1083,7 @@ async function runPrerender() {
       body: 'أدخل بريدك الإلكتروني أو رقم هاتفك المسجل وكلمة المرور للوصول مباشرة إلى لوحة التحكم وكورساتك المشترك بها.',
       ctaHref: '/register',
       ctaText: 'ليس لديك حساب؟ أنشئ حساباً جديداً',
+      robots: 'index, follow',
     },
     {
       route: '/register',
@@ -1092,6 +1093,7 @@ async function runPrerender() {
       body: 'سجّل بياناتك الأساسية وصفك الدراسي في خطوة واحدة لتدخل مباشرة إلى لوحة الطالب وتبدأ تصفح الكورسات والمعلمين.',
       ctaHref: '/login',
       ctaText: 'لديك حساب بالفعل؟ سجّل دخولك',
+      robots: 'noindex, follow',
     },
   ];
   for (const ap of authPages) {
@@ -1102,7 +1104,7 @@ async function runPrerender() {
         title: ap.title,
         description: ap.desc,
         canonicalUrl: `${HOST}${ap.route}`,
-        robots: 'noindex, follow',
+        robots: ap.robots,
         bodyContent: `
           ${renderGlobalNav()}
           <main class="w-full text-right max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16" dir="rtl">

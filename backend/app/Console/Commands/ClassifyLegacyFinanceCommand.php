@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AdminActivityLog;
+use App\Models\FinancialAuditLog;
 use App\Models\MoneyLedger;
 use App\Models\PurchaseCode;
 use App\Models\SubscriptionPayment;
@@ -26,9 +27,14 @@ class ClassifyLegacyFinanceCommand extends Command
     protected $signature = 'finance:classify-legacy
         {--dry-run : Preview proposed classifications without modifying the database (default)}
         {--apply : Apply proposed classifications to the database (default is read-only dry-run)}
+        {--confirm-cash= : Comma-separated subscription_payments IDs to confirm as offline cash (requires --method; dry-run by default)}
+        {--method= : Payment method for --confirm-cash (vodafone_cash or bank_transfer)}
         {--csv= : Export proposed changes to a UTF-8 CSV file path}';
 
-    protected $description = 'Classify legacy subscription_payments, money_ledger, and wallet_transactions (dry-run by default; requires --apply to write)';
+    protected $description = 'Classify legacy subscription_payments, money_ledger, and wallet_transactions, or confirm offline cash subscription payments (dry-run by default; requires --apply to write)';
+
+    /** Allowed payment methods when confirming offline cash via --confirm-cash */
+    private const ALLOWED_CONFIRM_CASH_METHODS = ['vodafone_cash', 'bank_transfer'];
 
     /** Owner-identified legacy test subscription_payments (#5 محمد عي 699 EGP, #6 مستر تيست 20 EGP) */
     private const LEGACY_TEST_SUBSCRIPTION_PAYMENT_IDS = [5, 6];
@@ -40,6 +46,8 @@ class ClassifyLegacyFinanceCommand extends Command
     {
         $dryRun = (bool) $this->option('dry-run');
         $apply = (bool) $this->option('apply');
+        $confirmCashOpt = $this->option('confirm-cash');
+        $methodOpt = $this->option('method') !== null ? trim((string) $this->option('method')) : null;
         $csvPath = $this->option('csv');
 
         if ($dryRun && $apply) {
@@ -47,11 +55,43 @@ class ClassifyLegacyFinanceCommand extends Command
             return self::FAILURE;
         }
 
+        if ($methodOpt !== null && $confirmCashOpt === null) {
+            $this->error('--method can only be used together with --confirm-cash=<payment ids>.');
+            return self::FAILURE;
+        }
+
+        $isConfirmCashMode = $confirmCashOpt !== null;
+        $confirmCashIds = [];
+
+        if ($isConfirmCashMode) {
+            if (!in_array($methodOpt, self::ALLOWED_CONFIRM_CASH_METHODS, true)) {
+                $this->error('Invalid or missing --method. Allowed values for --confirm-cash are: ' . implode(', ', self::ALLOWED_CONFIRM_CASH_METHODS));
+                return self::FAILURE;
+            }
+
+            $rawParts = array_filter(array_map('trim', explode(',', (string) $confirmCashOpt)), fn ($v) => $v !== '');
+            foreach ($rawParts as $part) {
+                if (!ctype_digit($part) || (int) $part <= 0) {
+                    $this->error("Invalid payment ID in --confirm-cash: '{$part}'. Provide comma-separated positive integers (e.g. --confirm-cash=1,2,7,9,10).");
+                    return self::FAILURE;
+                }
+                $confirmCashIds[] = (int) $part;
+            }
+            $confirmCashIds = array_values(array_unique($confirmCashIds));
+            if (empty($confirmCashIds)) {
+                $this->error('--confirm-cash requires at least one subscription_payments ID.');
+                return self::FAILURE;
+            }
+        }
+
         $modeLabel = $apply ? 'APPLY MODE (WRITING CHANGES)' : 'DRY-RUN MODE (READ-ONLY — NO DB WRITES)';
-        $this->info("=== KHATWTAK LEGACY FINANCE CLASSIFICATION [{$modeLabel}] ===");
+        $bannerTitle = $isConfirmCashMode
+            ? "KHATWTAK OFFLINE CASH CONFIRMATION (--method={$methodOpt})"
+            : 'KHATWTAK LEGACY FINANCE CLASSIFICATION';
+        $this->info("=== {$bannerTitle} [{$modeLabel}] ===");
 
         if ($apply) {
-            $missing = $this->detectMissingMigrationColumns();
+            $missing = $this->detectMissingMigrationColumns($isConfirmCashMode);
             if (!empty($missing)) {
                 $this->error('Cannot run --apply before migrations 2026_12_16_000001 & 2026_12_16_000002 are executed. Missing: ' . implode(', ', $missing));
                 return self::FAILURE;
@@ -59,6 +99,64 @@ class ClassifyLegacyFinanceCommand extends Command
         }
 
         $proposals = [];
+
+        if ($isConfirmCashMode) {
+            $hasSubCols = Schema::hasTable('subscription_payments')
+                && Schema::hasColumn('subscription_payments', 'payment_method')
+                && Schema::hasColumn('subscription_payments', 'is_non_cash')
+                && Schema::hasColumn('subscription_payments', 'is_test');
+
+            $foundPayments = SubscriptionPayment::with('subscription.teacher:id,name')
+                ->whereIn('id', $confirmCashIds)
+                ->orderBy('id')
+                ->get()
+                ->keyBy('id');
+
+            $missingIds = array_values(array_diff($confirmCashIds, $foundPayments->keys()->map(fn ($id) => (int) $id)->all()));
+            if (!empty($missingIds)) {
+                $this->error('Unknown subscription_payments ID(s): ' . implode(', ', $missingIds));
+                return self::FAILURE;
+            }
+
+            foreach ($confirmCashIds as $pid) {
+                $pmt = $foundPayments->get($pid);
+                $tName = $pmt->subscription?->teacher?->name ?? 'معلم';
+                $notes = (string) ($pmt->notes ?? '');
+                $curMethod = $hasSubCols ? ($pmt->payment_method ?? null) : null;
+                $curNonCash = $hasSubCols ? (bool) ($pmt->is_non_cash ?? false) : false;
+                $curTest = $hasSubCols ? (bool) ($pmt->is_test ?? false) : false;
+
+                if ($curTest || in_array($pid, self::LEGACY_TEST_SUBSCRIPTION_PAYMENT_IDS, true) || str_contains(mb_strtolower($tName), 'تيست') || str_contains(mb_strtolower($notes), 'تيست')) {
+                    $this->error("Refusing to confirm test subscription_payment #{$pid} ({$tName}) as real cash.");
+                    return self::FAILURE;
+                }
+
+                if ($curMethod !== $methodOpt || $curNonCash || $curTest) {
+                    $proposals[] = [
+                        'table' => 'subscription_payments',
+                        'record_id' => $pmt->id,
+                        'subject' => "{$tName} ({$pmt->amount} EGP)",
+                        'current_values' => json_encode([
+                            'payment_method' => $curMethod,
+                            'is_non_cash' => $curNonCash,
+                            'is_test' => $curTest,
+                        ], JSON_UNESCAPED_UNICODE),
+                        'proposed_values' => json_encode([
+                            'payment_method' => $methodOpt,
+                            'is_non_cash' => false,
+                            'is_test' => false,
+                        ], JSON_UNESCAPED_UNICODE),
+                        'proposed_array' => [
+                            'payment_method' => $methodOpt,
+                            'is_non_cash' => false,
+                            'is_test' => false,
+                        ],
+                        'reason' => "Owner confirmed offline cash payment via {$methodOpt}",
+                        'audit_action' => 'legacy_confirm_cash',
+                    ];
+                }
+            }
+        } else {
 
         // ---------------------------------------------------------------------
         // 1. subscription_payments
@@ -139,12 +237,18 @@ class ClassifyLegacyFinanceCommand extends Command
         }
 
         // ---------------------------------------------------------------------
-        // 2. money_ledger (#4, #5, #7, #8 as is_test + is_void)
+        // 2. money_ledger (#4, #5, #7, #8 + linked test subscription_payments #5/#6 ledger rows as is_test + is_void)
         // ---------------------------------------------------------------------
         $hasVoidCols = MoneyLedgerService::hasVoidColumns();
         if (Schema::hasTable('money_ledger')) {
             $ledgerRows = MoneyLedger::with(['teacher:id,name', 'student:id,name'])
-                ->whereIn('id', self::LEGACY_TEST_LEDGER_IDS)
+                ->where(function ($q) {
+                    $q->whereIn('id', self::LEGACY_TEST_LEDGER_IDS)
+                        ->orWhere(function ($subQ) {
+                            $subQ->where('source_table', 'subscription_payments')
+                                ->whereIn('source_id', self::LEGACY_TEST_SUBSCRIPTION_PAYMENT_IDS);
+                        });
+                })
                 ->orderBy('id')
                 ->get();
 
@@ -154,6 +258,11 @@ class ClassifyLegacyFinanceCommand extends Command
 
                 if (!$curTest || !$curVoid) {
                     $desc = $row->description ?: $row->event_type;
+                    $isLinkedTestSub = $row->source_table === 'subscription_payments'
+                        && in_array((int) $row->source_id, self::LEGACY_TEST_SUBSCRIPTION_PAYMENT_IDS, true);
+                    $reasonText = $isLinkedTestSub
+                        ? "Linked money_ledger row for test subscription_payment #{$row->source_id}"
+                        : 'Owner-approved exclusion of legacy test/non-cash anomalous ledger row (#4/#5/#7/#8)';
                     $proposals[] = [
                         'table' => 'money_ledger',
                         'record_id' => $row->id,
@@ -165,15 +274,19 @@ class ClassifyLegacyFinanceCommand extends Command
                         'proposed_values' => json_encode([
                             'is_test' => true,
                             'is_void' => true,
-                            'void_reason' => 'Legacy test/anomalous transaction (classified per owner approval)',
+                            'void_reason' => $isLinkedTestSub
+                                ? 'Test teacher subscription activation (excluded per owner approval)'
+                                : 'Legacy test/anomalous transaction (classified per owner approval)',
                         ], JSON_UNESCAPED_UNICODE),
                         'proposed_array' => [
                             'is_test' => true,
                             'is_void' => true,
-                            'void_reason' => 'Legacy test/anomalous transaction (classified per owner approval)',
+                            'void_reason' => $isLinkedTestSub
+                                ? 'Test teacher subscription activation (excluded per owner approval)'
+                                : 'Legacy test/anomalous transaction (classified per owner approval)',
                             'voided_at' => Carbon::now(),
                         ],
-                        'reason' => 'Owner-approved exclusion of legacy test/non-cash anomalous ledger row (#4/#5/#7/#8)',
+                        'reason' => $reasonText,
                     ];
                 }
             }
@@ -331,6 +444,7 @@ class ClassifyLegacyFinanceCommand extends Command
                 }
             }
         }
+        } // end legacy classification vs --confirm-cash mode
 
         // Display summary counts
         $byTable = collect($proposals)->groupBy('table')->map->count();
@@ -388,34 +502,74 @@ class ClassifyLegacyFinanceCommand extends Command
             return self::SUCCESS;
         }
 
-        // Apply inside a single DB transaction
-        DB::transaction(function () use ($proposals) {
+        // Apply inside a single DB transaction + write FinancialAuditLog records
+        DB::transaction(function () use ($proposals, $isConfirmCashMode, $methodOpt) {
+            $hasAuditTable = Schema::hasTable('financial_audit_logs');
+            $hasLedgerFunding = MoneyLedgerService::hasFundingSourceColumn();
+
             foreach ($proposals as $p) {
                 if ($p['table'] === 'subscription_payments') {
                     SubscriptionPayment::where('id', $p['record_id'])->update($p['proposed_array']);
+
+                    // Keep matching money_ledger row aligned when confirming offline cash
+                    if ($isConfirmCashMode && Schema::hasTable('money_ledger')) {
+                        $ledgerUpdates = ['payment_method' => $methodOpt];
+                        if ($hasLedgerFunding) {
+                            $ledgerUpdates['funding_source'] = FinancialReconciliationService::FUNDING_CASH_CODE;
+                        }
+                        MoneyLedger::where('source_table', 'subscription_payments')
+                            ->where('source_id', $p['record_id'])
+                            ->update($ledgerUpdates);
+                    }
                 } elseif ($p['table'] === 'money_ledger') {
                     MoneyLedger::where('id', $p['record_id'])->update($p['proposed_array']);
                 } elseif ($p['table'] === 'wallet_transactions') {
                     WalletTransaction::where('id', $p['record_id'])->update($p['proposed_array']);
                 }
+
+                if ($hasAuditTable) {
+                    FinancialAuditLog::create([
+                        'admin_id' => null,
+                        'admin_name' => 'Artisan CLI (Owner)',
+                        'action' => $p['audit_action'] ?? 'legacy_classify',
+                        'previous_value' => $p['current_values'],
+                        'new_value' => $p['proposed_values'],
+                        'reason' => "{$p['table']}#{$p['record_id']} — {$p['reason']}",
+                        'ip_address' => 'cli',
+                    ]);
+                }
+            }
+
+            if (!empty($proposals) && Schema::hasTable('admin_activity_logs')) {
+                $summaryAction = $isConfirmCashMode
+                    ? "Finance CLI confirm-cash ({$methodOpt}): " . count($proposals) . ' subscription_payments updated'
+                    : 'Finance CLI classify-legacy: ' . count($proposals) . ' legacy records classified';
+                AdminActivityLog::create([
+                    'admin_name' => 'Artisan CLI (Owner)',
+                    'action_type' => $summaryAction,
+                    'deleted_count' => 0,
+                    'ip_address' => 'cli',
+                ]);
             }
         });
 
-        $this->info('Successfully applied ' . count($proposals) . ' legacy financial classification updates.');
+        $this->info('Successfully applied ' . count($proposals) . ' update(s) and recorded audit log entries.');
         return self::SUCCESS;
     }
 
-    private function detectMissingMigrationColumns(): array
+    private function detectMissingMigrationColumns(bool $subscriptionPaymentsOnly = false): array
     {
         $missing = [];
         if (!Schema::hasColumn('subscription_payments', 'is_non_cash') || !Schema::hasColumn('subscription_payments', 'is_test') || !Schema::hasColumn('subscription_payments', 'payment_method')) {
             $missing[] = 'subscription_payments.(payment_method, is_non_cash, is_test)';
         }
-        if (!MoneyLedgerService::hasVoidColumns()) {
-            $missing[] = 'money_ledger.(is_void, is_test, void_reason, voided_at)';
-        }
-        if (!MoneyLedgerService::hasWalletAuditColumns()) {
-            $missing[] = 'wallet_transactions.(source_type, cash_status, balance_before, balance_after)';
+        if (!$subscriptionPaymentsOnly) {
+            if (!MoneyLedgerService::hasVoidColumns()) {
+                $missing[] = 'money_ledger.(is_void, is_test, void_reason, voided_at)';
+            }
+            if (!MoneyLedgerService::hasWalletAuditColumns()) {
+                $missing[] = 'wallet_transactions.(source_type, cash_status, balance_before, balance_after)';
+            }
         }
         return $missing;
     }

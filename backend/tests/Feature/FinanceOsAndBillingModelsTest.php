@@ -648,4 +648,103 @@ class FinanceOsAndBillingModelsTest extends TestCase
         $this->assertNull($wtxCode->fresh()->cash_status);
         $this->assertNull($wtxAdmin->fresh()->cash_status);
     }
+
+    public function test_classify_legacy_confirm_cash_validates_method_defaults_to_dry_run_and_audit_logs_apply()
+    {
+        $admin = $this->createSuperAdmin();
+        $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'name' => 'مستر جمعه العيادي']);
+        $testTeacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'name' => 'مستر تيست']);
+        $plan = $this->createPlan(['price' => 350, 'billing_type' => 'monthly']);
+        $sub = TeacherSubscription::create([
+            'teacher_id' => $teacher->id,
+            'plan_id' => $plan->id,
+            'status' => 'Active',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(30)->toDateString(),
+        ]);
+        $testSub = TeacherSubscription::create([
+            'teacher_id' => $testTeacher->id,
+            'plan_id' => $plan->id,
+            'status' => 'Active',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(30)->toDateString(),
+        ]);
+
+        $p1 = SubscriptionPayment::create([
+            'teacher_subscription_id' => $sub->id,
+            'amount' => 300.00,
+            'payment_status' => 'Paid',
+            'payment_date' => now()->subDays(3),
+            'admin_id' => $admin->id,
+            'admin_name' => $admin->name,
+            'payment_method' => 'admin_activation',
+            'is_non_cash' => true,
+            'is_test' => false,
+        ]);
+        $p2 = SubscriptionPayment::create([
+            'teacher_subscription_id' => $sub->id,
+            'amount' => 350.00,
+            'payment_status' => 'Paid',
+            'payment_date' => now()->subDay(),
+            'admin_id' => $admin->id,
+            'admin_name' => $admin->name,
+            'payment_method' => 'admin_activation',
+            'is_non_cash' => true,
+            'is_test' => false,
+        ]);
+        $pTest = SubscriptionPayment::create([
+            'teacher_subscription_id' => $testSub->id,
+            'amount' => 20.00,
+            'payment_status' => 'Paid',
+            'payment_date' => now()->subDay(),
+            'admin_id' => $admin->id,
+            'admin_name' => $admin->name,
+            'payment_method' => 'admin_activation',
+            'is_non_cash' => true,
+            'is_test' => true,
+        ]);
+
+        // 1. Invalid method is rejected
+        $badMethod = \Illuminate\Support\Facades\Artisan::call('finance:classify-legacy', [
+            '--confirm-cash' => "{$p1->id}",
+            '--method' => 'cash_invalid',
+        ]);
+        $this->assertEquals(1, $badMethod);
+
+        // 2. Test payment cannot be confirmed as cash
+        $refuseTest = \Illuminate\Support\Facades\Artisan::call('finance:classify-legacy', [
+            '--confirm-cash' => "{$pTest->id}",
+            '--method' => 'vodafone_cash',
+        ]);
+        $this->assertEquals(1, $refuseTest);
+
+        // 3. Default dry-run writes NOTHING and creates ZERO audit logs
+        $dryCode = \Illuminate\Support\Facades\Artisan::call('finance:classify-legacy', [
+            '--confirm-cash' => "{$p1->id},{$p2->id}",
+            '--method' => 'vodafone_cash',
+        ]);
+        $this->assertEquals(0, $dryCode);
+        $this->assertTrue((bool) $p1->fresh()->is_non_cash);
+        $this->assertEquals('admin_activation', $p1->fresh()->payment_method);
+        $this->assertEquals(0, FinancialAuditLog::count());
+
+        // 4. Explicit --apply updates payments to cash & creates FinancialAuditLog entries
+        $applyCode = \Illuminate\Support\Facades\Artisan::call('finance:classify-legacy', [
+            '--confirm-cash' => "{$p1->id},{$p2->id}",
+            '--method' => 'bank_transfer',
+            '--apply' => true,
+        ]);
+        $this->assertEquals(0, $applyCode);
+
+        $this->assertFalse((bool) $p1->fresh()->is_non_cash);
+        $this->assertFalse((bool) $p1->fresh()->is_test);
+        $this->assertEquals('bank_transfer', $p1->fresh()->payment_method);
+        $this->assertFalse((bool) $p2->fresh()->is_non_cash);
+        $this->assertEquals('bank_transfer', $p2->fresh()->payment_method);
+
+        $auditLogs = FinancialAuditLog::where('action', 'legacy_confirm_cash')->get();
+        $this->assertCount(2, $auditLogs);
+        $this->assertStringContainsString("subscription_payments#{$p1->id}", $auditLogs[0]->reason);
+        $this->assertStringContainsString('bank_transfer', $auditLogs[0]->new_value);
+    }
 }

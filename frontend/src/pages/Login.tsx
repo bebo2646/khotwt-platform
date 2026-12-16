@@ -210,7 +210,6 @@ export default function Login() {
         title="تسجيل الدخول | منصة خطوتك"
         description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة الكورسات المسجلة والمحاضرات والامتحانات الشهرية ومحفظة الأكواد."
         canonicalUrl={`${SITE_URL}/login`}
-        robots="noindex, follow"
       />
 
       {/* Main 1180px Container Aligned with Floating Navbar */}

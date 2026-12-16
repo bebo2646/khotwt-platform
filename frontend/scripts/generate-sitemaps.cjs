@@ -28,6 +28,7 @@ async function generate() {
     { loc: '/departments', changefreq: 'weekly', priority: '0.8', lastmod: today },
     { loc: '/monthly-exams', changefreq: 'weekly', priority: '0.8', lastmod: today },
     { loc: '/teacher', changefreq: 'weekly', priority: '0.7', lastmod: today },
+    { loc: '/login', changefreq: 'monthly', priority: '0.5', lastmod: today },
     { loc: '/chemistry', changefreq: 'weekly', priority: '0.8', lastmod: today },
     { loc: '/physics', changefreq: 'weekly', priority: '0.8', lastmod: today },
     { loc: '/arabic', changefreq: 'weekly', priority: '0.8', lastmod: today },
