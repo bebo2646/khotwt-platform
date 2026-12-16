@@ -41,7 +41,9 @@ class TelegramService
      */
     public static function getFrontendUrl(string $path = ''): string
     {
-        $domain = config('services.telegram.official_frontend_domain') ?: env('OFFICIAL_FRONTEND_DOMAIN', 'khotwtk.com');
+        $domain = config('services.telegram.official_frontend_domain')
+            ?: env('OFFICIAL_FRONTEND_DOMAIN')
+            ?: env('FRONTEND_URL', 'https://manst-khatwtak.vercel.app');
         $domain = trim($domain);
         $domain = rtrim($domain, '/');
 

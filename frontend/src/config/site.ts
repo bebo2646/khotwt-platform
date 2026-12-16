@@ -10,7 +10,7 @@ export const SITE_URL = rawSiteUrl.replace(/\/+$/, '')
 export const BRAND_NAME_AR = 'خطوتك'
 export const BRAND_FULL_AR = 'منصة خطوتك'
 export const BRAND_NAME_EN = 'Khatwtak'
-export const BRAND_ALTERNATE_NAMES = ['منصة خطوتك', 'Khatwtak', 'Khotwtak']
+export const BRAND_ALTERNATE_NAMES = ['خطوتك', 'Khatwtak']
 
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.jpg`
 export const ORGANIZATION_LOGO_URL = `${SITE_URL}/icons/icon-512x512.png`

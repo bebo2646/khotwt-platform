@@ -185,6 +185,7 @@ export default function Register() {
         title="إنشاء حساب جديد | منصة خطوتك"
         description="أنشئ حساب طالب جديد في منصة خطوتك التعليمية للوصول إلى الكورسات المسجلة والامتحانات الشهرية ومتابعة دروسك بسهولة."
         canonicalUrl={`${SITE_URL}/register`}
+        robots="noindex, follow"
       />
 
       {/* Main 1180px Container Aligned with Floating Navbar */}

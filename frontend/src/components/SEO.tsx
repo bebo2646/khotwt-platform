@@ -15,6 +15,7 @@ interface SEOProps {
   canonicalUrl?: string
   schema?: Record<string, any>
   noindex?: boolean
+  robots?: string
   themeColor?: string
 }
 
@@ -27,6 +28,7 @@ export default function SEO({
   canonicalUrl,
   schema,
   noindex = false,
+  robots,
   themeColor = '#6D5DFC',
 }: SEOProps) {
   useEffect(() => {
@@ -107,7 +109,7 @@ export default function SEO({
     setCanonicalLink(finalUrl)
 
     // 8. Robots Indexing Control
-    const robotsValue = noindex ? 'noindex, nofollow' : 'index, follow'
+    const robotsValue = robots || (noindex ? 'noindex, nofollow' : 'index, follow')
     setMetaTag('robots', robotsValue)
 
     // 9. Viewport & Theme Color
@@ -137,7 +139,7 @@ export default function SEO({
         existingScript.remove()
       }
     }
-  }, [title, description, keywords, ogImage, ogType, canonicalUrl, schema, noindex, themeColor])
+  }, [title, description, keywords, ogImage, ogType, canonicalUrl, schema, noindex, robots, themeColor])
 
   return null
 }

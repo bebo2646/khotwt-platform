@@ -50,6 +50,7 @@ export default function Footer() {
           <div className="space-y-3.5">
             <h4 className="font-black text-sm text-[var(--text-color)] border-r-2 border-[var(--primary-color)] pr-2.5">روابط سريعة</h4>
             <ul className="space-y-2 text-xs font-semibold text-[var(--text-muted)]">
+              <li><Link to="/" className="hover:text-[var(--accent-color)] transition-colors">الصفحة الرئيسية</Link></li>
               <li><Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors">الكورسات والمراجعات</Link></li>
               <li><Link to="/teachers" className="hover:text-[var(--accent-color)] transition-colors">نخبة المعلمين</Link></li>
               <li><Link to="/departments" className="hover:text-[var(--accent-color)] transition-colors">أقسام المنصة</Link></li>

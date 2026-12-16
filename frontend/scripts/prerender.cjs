@@ -487,6 +487,7 @@ function injectIntoHtml(templateHtml, options) {
     schemaJson,
     bodyContent,
     noindex = false,
+    robots,
   } = options;
 
   let html = templateHtml;
@@ -512,7 +513,7 @@ function injectIntoHtml(templateHtml, options) {
   }
 
   // Robots
-  const robotsValue = noindex ? 'noindex, nofollow' : 'index, follow';
+  const robotsValue = robots || (noindex ? 'noindex, nofollow' : 'index, follow');
   const robotsTag = `<meta name="robots" content="${robotsValue}" />`;
   if (/<meta\s+name="robots"/i.test(html)) {
     html = html.replace(/<meta\s+name="robots"[^>]*>/i, robotsTag);
@@ -596,7 +597,7 @@ async function runPrerender() {
       {
         '@type': 'EducationalOrganization',
         '@id': `${HOST}/#organization`,
-        name: BRAND_NAME_AR,
+        name: BRAND_FULL_AR,
         alternateName: BRAND_ALTERNATE_NAMES,
         url: `${HOST}/`,
         logo: {
@@ -640,7 +641,7 @@ async function runPrerender() {
   };
 
   const homeHtml = injectIntoHtml(baseHtml, {
-    title: 'خطوتك | منصة تعليمية للثانوية العامة والإعدادية – كورسات وامتحانات أونلاين',
+    title: 'منصة خطوتك | منصة تعليمية للثانوية العامة والإعدادية – كورسات وامتحانات أونلاين',
     description:
       'منصة خطوتك (Khatwtak) التعليمية في مصر للثانوية العامة والإعدادية: كورسات مسجلة محمية، امتحانات شهرية بتصحيح فوري، محفظة أكواد، ونخبة من المعلمين.',
     canonicalUrl: `${HOST}/`,
@@ -1072,7 +1073,7 @@ async function runPrerender() {
   });
   writePage(distDir, '/teacher', teacherLandingHtml);
 
-  // 9. Indexable Auth Pages (/login, /register)
+  // 9. Auth Pages (/login, /register) — noindex, follow so Google never picks /register over the homepage while preserving internal link flow back to /
   const authPages = [
     {
       route: '/login',
@@ -1101,6 +1102,7 @@ async function runPrerender() {
         title: ap.title,
         description: ap.desc,
         canonicalUrl: `${HOST}${ap.route}`,
+        robots: 'noindex, follow',
         bodyContent: `
           ${renderGlobalNav()}
           <main class="w-full text-right max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16" dir="rtl">

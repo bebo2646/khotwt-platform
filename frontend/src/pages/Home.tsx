@@ -40,7 +40,7 @@ import SEO from '../components/SEO'
 import { useTaxonomyStore } from '../store/taxonomyStore'
 import { toArabicNumerals, formatSubjectName } from '../utils/formatters'
 import { SafeAvatar } from '../components/ui/MediaPlaceholders'
-import { SITE_URL, BRAND_NAME_AR, BRAND_FULL_AR, BRAND_ALTERNATE_NAMES, ORGANIZATION_LOGO_URL, SOCIAL_PROFILES } from '../config/site'
+import { SITE_URL, BRAND_FULL_AR, BRAND_ALTERNATE_NAMES, ORGANIZATION_LOGO_URL, SOCIAL_PROFILES } from '../config/site'
 
 interface HomeStats {
   teachers_count: number
@@ -324,7 +324,7 @@ export default function Home() {
       {
         '@type': 'EducationalOrganization',
         '@id': `${SITE_URL}/#organization`,
-        name: BRAND_NAME_AR,
+        name: BRAND_FULL_AR,
         alternateName: BRAND_ALTERNATE_NAMES,
         url: `${SITE_URL}/`,
         logo: {
@@ -368,7 +368,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] space-y-20 pb-20 overflow-x-clip font-sans relative z-0 text-right transition-colors duration-200" dir="rtl">
       <SEO 
-        title="خطوتك | منصة تعليمية للثانوية العامة والإعدادية – كورسات وامتحانات أونلاين"
+        title="منصة خطوتك | منصة تعليمية للثانوية العامة والإعدادية – كورسات وامتحانات أونلاين"
         description="منصة خطوتك (Khatwtak) للتعليم الأونلاين في مصر: كورسات ومراجعات الثانوية العامة والإعدادية مع نخبة المعلمين، محاضرات فيديو محمية، وامتحانات بتصحيح فوري."
         canonicalUrl={`${SITE_URL}/`}
         schema={homeSchema}
