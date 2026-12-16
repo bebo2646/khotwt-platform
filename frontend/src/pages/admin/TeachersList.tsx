@@ -734,7 +734,7 @@ export default function TeachersList() {
   }, [teachers]);
 
   return (
-    <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 text-right" dir="rtl">
+    <div className="w-full space-y-6 text-start" dir="rtl">
       
       {/* Title bar */}
       <div className="flex flex-col md:flex-row justify-between md:items-center gap-6 border-b border-[var(--border-color)] pb-6">
@@ -836,9 +836,9 @@ export default function TeachersList() {
               placeholder="ابحث باسم المعلم، البريد، الهاتف..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl pr-9 pl-4 py-2.5 text-xs focus:outline-none text-[var(--text-color)]"
+              className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl ps-9 pe-4 py-2.5 text-xs focus:outline-none text-[var(--text-color)]"
             />
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-secondary)]" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-secondary)]" />
           </div>
 
           {/* Subject Filter */}
@@ -923,20 +923,17 @@ export default function TeachersList() {
           {/* Desktop Table View */}
           <div className="hidden lg:block bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden shadow-sm">
             <div className="w-full overflow-x-auto">
-              <table className="w-full text-right text-xs sm:text-sm border-collapse">
+              <table className="admin-compact-table w-full text-start text-xs sm:text-sm border-collapse">
                 <thead>
-                  <tr className="bg-[var(--bg-color)]/20 border-b border-[var(--border-color)] text-[var(--text-secondary)] text-[10px] sm:text-xs">
-                    <th className="p-4 font-bold whitespace-nowrap">المعلم</th>
-                    <th className="p-4 font-bold whitespace-nowrap">التخصص والهاتف</th>
-                    <th className="p-4 font-bold whitespace-nowrap">الباقة الحالية</th>
-                    <th className="p-4 font-bold whitespace-nowrap">دورة الدفع</th>
-                    <th className="p-4 font-bold whitespace-nowrap">حالة الاشتراك</th>
-                    <th className="p-4 font-bold whitespace-nowrap">حالة السداد</th>
-                    <th className="p-4 font-bold whitespace-nowrap">الطلاب النشطون</th>
-                    <th className="p-4 font-bold whitespace-nowrap">السعة المتبقية</th>
-                    <th className="p-4 font-bold whitespace-nowrap">التخزين</th>
-                    <th className="p-4 font-bold whitespace-nowrap">الخصومات</th>
-                    <th className="p-3 font-bold text-center whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">خيارات</th>
+                  <tr className="bg-[var(--bg-color)]/20 border-b border-[var(--border-color)] text-[var(--text-secondary)] text-[11px]">
+                    <th className="font-bold whitespace-nowrap">المعلم</th>
+                    <th className="font-bold whitespace-nowrap">التخصص والهاتف</th>
+                    <th className="font-bold whitespace-nowrap">الباقة والدورة</th>
+                    <th className="font-bold whitespace-nowrap">الاشتراك والسداد</th>
+                    <th className="font-bold whitespace-nowrap">الطلاب والسعة</th>
+                    <th className="font-bold whitespace-nowrap">التخزين</th>
+                    <th className="font-bold whitespace-nowrap">الخصومات</th>
+                    <th className="font-bold text-center whitespace-nowrap admin-table-sticky-actions border-s border-[var(--border-color)]">خيارات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-color)]">
@@ -945,99 +942,88 @@ export default function TeachersList() {
                     const billing = t.teacher_subscription?.billing_period === 'annual' ? 'سنوي' : t.teacher_subscription?.billing_period === 'semi_annual' ? 'نصف سنوي' : t.teacher_subscription?.billing_period === 'quarterly' ? '3 أشهر' : 'شهري';
                     const subStatus = t.teacher_subscription?.status || 'Active';
                     const payStatus = t.teacher_subscription?.payment_status || 'Pending';
-                    const remainingDays = t.teacher_subscription ? t.teacher_subscription.remaining_days : 0;
                     const totalCodes = t.teacher_subscription ? t.teacher_subscription.total_codes : 50;
                     const usedCodes = t.teacher_subscription ? t.teacher_subscription.used_codes : 0;
                     const remainingCodes = t.teacher_subscription ? t.teacher_subscription.remaining_codes : 50;
                     const totalStorage = t.teacher_subscription ? t.teacher_subscription.total_storage_gb : 10;
                     const usedStorageGb = t.teacher_subscription ? (t.teacher_subscription.used_storage_bytes / (1024 * 1024 * 1024)).toFixed(2) : '0.00';
                     const storagePct = t.teacher_subscription ? t.teacher_subscription.storage_percentage : 0;
+                    const subjectLabel = getSubjectTranslation(t.subject);
 
                     return (
                       <tr key={t.id} className="hover:bg-[var(--bg-color)]/20 transition-colors text-xs">
                         {/* Avatar & Name */}
-                        <td className="p-4">
-                          <div className="flex items-center gap-3">
+                        <td className="max-w-[220px]">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <img
                               src={t.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'}
                               alt={t.name}
-                              className="h-10 w-10 object-cover rounded-full border border-[var(--border-color)] bg-slate-800"
+                              className="h-9 w-9 shrink-0 object-cover rounded-full border border-[var(--border-color)] bg-slate-800"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'
                               }}
                             />
-                            <div className="space-y-0.5 text-right">
-                              <div className="text-[var(--text-color)] font-bold">{t.name}</div>
-                              <div className="text-[10px] text-[var(--text-secondary)] font-light">{t.email}</div>
+                            <div className="space-y-0.5 text-start min-w-0">
+                              <div className="text-[var(--text-color)] font-bold truncate" title={t.name}>{t.name}</div>
+                              <div className="text-[10px] text-[var(--text-secondary)] font-light truncate" title={t.email}>{t.email}</div>
                             </div>
                           </div>
                         </td>
 
                         {/* Subject & Phone */}
-                        <td className="p-4">
-                          <div className="font-bold text-[var(--primary-color)]">{getSubjectTranslation(t.subject)}</div>
-                          <div className="text-[10px] text-[var(--text-secondary)] font-light mt-0.5">{t.phone}</div>
+                        <td className="max-w-[175px]">
+                          <div className="font-bold text-[var(--primary-color)] line-clamp-2 leading-snug" title={subjectLabel}>{subjectLabel}</div>
+                          <div className="text-[10px] text-[var(--text-secondary)] font-light mt-0.5 tabular-nums">{t.phone}</div>
                         </td>
 
-                        {/* Current Plan */}
-                        <td className="p-4 font-bold text-[var(--text-color)]">
-                          {planName}
+                        {/* Plan & Billing Cycle */}
+                        <td className="whitespace-nowrap">
+                          <div className="font-bold text-[var(--text-color)]">{planName}</div>
+                          <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">{billing}</div>
                         </td>
 
-                        {/* Billing Cycle */}
-                        <td className="p-4 text-[var(--text-color)] font-medium">
-                          {billing}
+                        {/* Subscription & Payment Status Badges */}
+                        <td className="whitespace-nowrap">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              subStatus.toLowerCase() === 'active'
+                                ? 'bg-emerald-500/10 border-emerald-500/20 text-[var(--success-color)]'
+                                : subStatus.toLowerCase() === 'expiring soon'
+                                ? 'bg-amber-500/10 border-amber-500/20 text-[var(--warning-color)]'
+                                : 'bg-rose-500/10 border-rose-500/20 text-[var(--danger-color)]'
+                            }`}>
+                              {subStatus === 'Active' ? 'نشط' : subStatus === 'Expired' ? 'منتهي' : subStatus === 'Suspended' ? 'موقف' : subStatus === 'Expiring Soon' ? 'قارب الانتهاء' : subStatus}
+                            </span>
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              payStatus.toLowerCase() === 'paid'
+                                ? 'bg-emerald-500/10 border-emerald-500/20 text-[var(--success-color)]'
+                                : payStatus.toLowerCase() === 'pending'
+                                ? 'bg-amber-500/10 border-amber-500/20 text-[var(--warning-color)]'
+                                : 'bg-rose-500/10 border-rose-500/20 text-[var(--danger-color)]'
+                            }`}>
+                              {payStatus === 'Paid' ? 'مدفوعة' : payStatus === 'Pending' ? 'معلقة' : 'غير مدفوعة'}
+                            </span>
+                          </div>
                         </td>
 
-                        {/* Subscription Status badge */}
-                        <td className="p-4">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-[9px] font-bold border ${
-                            subStatus.toLowerCase() === 'active'
-                              ? 'bg-emerald-500/10 border-emerald-500/20 text-[var(--success-color)]'
-                              : subStatus.toLowerCase() === 'expiring soon'
-                              ? 'bg-amber-500/10 border-amber-500/20 text-[var(--warning-color)]'
-                              : 'bg-rose-500/10 border-rose-500/20 text-[var(--danger-color)]'
-                          }`}>
-                            {subStatus === 'Active' ? 'نشط' : subStatus === 'Expired' ? 'منتهي' : subStatus === 'Suspended' ? 'موقف' : subStatus}
-                          </span>
-                        </td>
-
-                        {/* Payment Status badge */}
-                        <td className="p-4">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-[9px] font-bold border ${
-                            payStatus.toLowerCase() === 'paid'
-                              ? 'bg-emerald-500/10 border-emerald-500/20 text-[var(--success-color)]'
-                              : payStatus.toLowerCase() === 'pending'
-                              ? 'bg-amber-500/10 border-amber-500/20 text-[var(--warning-color)]'
-                              : 'bg-rose-500/10 border-rose-500/20 text-[var(--danger-color)]'
-                          }`}>
-                            {payStatus === 'Paid' ? 'مدفوعة' : payStatus === 'Pending' ? 'معلقة' : 'غير مدفوعة'}
-                          </span>
-                        </td>
-
-                        {/* Active Students */}
-                        <td className="p-4 font-bold text-[var(--text-color)]">
-                          {usedCodes} طالب
-                        </td>
-
-                        {/* Remaining Capacity */}
-                        <td className="p-4">
-                          <div>
-                            <span className="font-bold text-[var(--text-color)]">{remainingCodes}</span>
-                            <span className="text-[10px] text-[var(--text-secondary)] font-light"> من {totalCodes}</span>
+                        {/* Active Students & Remaining Capacity */}
+                        <td className="whitespace-nowrap">
+                          <div className="font-bold text-[var(--text-color)]">{usedCodes} طالب</div>
+                          <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">
+                            متبقي <span className="font-bold text-[var(--text-color)]">{remainingCodes}</span> من {totalCodes}
                           </div>
                         </td>
 
                         {/* Storage */}
-                        <td className="p-4">
+                        <td className="whitespace-nowrap">
                           <div className="space-y-1 w-24">
-                            <div className="flex justify-between text-[9px] text-[var(--text-secondary)]">
+                            <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
                               <span>{usedStorageGb} GB</span>
-                              <span>من {totalStorage}</span>
+                              <span>/ {totalStorage}</span>
                             </div>
-                            <div className="w-full bg-[var(--bg-color)] rounded-full h-1">
+                            <div className="w-full bg-[var(--bg-color)] rounded-full h-1.5">
                               <div 
-                                className="bg-[var(--primary-color)] h-1 rounded-full animate-pulse-glow" 
+                                className="bg-[var(--primary-color)] h-1.5 rounded-full animate-pulse-glow" 
                                 style={{ width: `${Math.min(100, storagePct || 0)}%` }}
                               />
                             </div>
@@ -1045,27 +1031,27 @@ export default function TeachersList() {
                         </td>
 
                         {/* Discount Status */}
-                        <td className="p-4">
+                        <td className="whitespace-nowrap">
                           {t.discounted_courses_count > 0 ? (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[9px] border font-bold bg-emerald-500/10 border-emerald-500/20 text-brand-success">
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] border font-bold bg-emerald-500/10 border-emerald-500/20 text-brand-success">
                               مفعل ({t.discounted_courses_count})
                             </span>
                           ) : (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[9px] border font-bold bg-[var(--bg-color)] border-[var(--border-color)] text-[var(--text-secondary)]">
-                              غير نشط
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] border font-bold bg-[var(--bg-color)] border-[var(--border-color)] text-[var(--text-secondary)]">
+                              لا يوجد
                             </span>
                           )}
                         </td>
 
                         {/* Actions menu dropdown (Sticky inset-inline-end — always visible and clickable) */}
-                        <td className="p-2.5 whitespace-nowrap admin-table-sticky-actions border-r border-[var(--border-color)]">
+                        <td className="whitespace-nowrap admin-table-sticky-actions border-s border-[var(--border-color)]">
                           <div className="flex justify-center items-center gap-1.5 flex-nowrap">
                             <button
                               type="button"
                               onClick={() => handleEditClick(t)}
                               title="تعديل بيانات المعلم"
                               aria-label={`تعديل بيانات ${t.name}`}
-                              className="hidden 2xl:inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] hover:bg-brand-primary/10 rounded-xl text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all text-xs font-bold shrink-0"
+                              className="hidden xl:inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] hover:bg-brand-primary/10 rounded-xl text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all text-xs font-bold shrink-0"
                             >
                               <Edit3 className="w-4 h-4 text-amber-500 shrink-0" />
                               <span>تعديل</span>

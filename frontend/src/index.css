@@ -926,6 +926,14 @@ thead .admin-table-sticky-actions {
   background-color: #f8fafc;
 }
 
+/* Compact density for wide Admin tables (overrides global 1.5rem horizontal cell padding) */
+.admin-compact-table th {
+  padding: 0.75rem 0.75rem !important;
+}
+.admin-compact-table td {
+  padding: 0.75rem 0.75rem !important;
+}
+
 /* Dynamic mobile viewport overrides using --vh variables */
 @media (max-width: 1024px) {
   .max-h-\[90vh\] {
@@ -1422,6 +1430,17 @@ html:not(.light-theme) aside.fixed {
   border: 1px solid rgba(255, 255, 255, 0.15) !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85) !important;
   isolation: isolate !important;
+}
+
+/* Solid desktop Admin sidebar surface with logical inline-end edge border only */
+html:not(.light-theme) aside[data-admin-desktop-sidebar] {
+  background-color: #0F172A !important;
+  background-image: none !important;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+.light-theme aside[data-admin-desktop-sidebar] {
+  background-color: var(--surface-bg, #ffffff) !important;
+  border-inline-end: 1px solid var(--border-color) !important;
 }
 
 /* Success toast solid dark styling in Dark Mode */

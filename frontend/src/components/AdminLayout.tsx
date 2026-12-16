@@ -403,7 +403,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   const renderSidebarContent = (isMobileDrawer = false) => {
     const collapsed = !isMobileDrawer && sidebarCollapsed
     return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-slate-900/95 backdrop-blur-md border-l border-slate-800/80 select-none transition-all duration-300">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-slate-900/95 backdrop-blur-md border-e border-slate-800/80 select-none transition-all duration-300">
       {/* Sidebar Header Logo (Fixed) */}
       <div className={`shrink-0 flex items-center ${collapsed ? 'justify-center px-3' : 'justify-between px-5'} h-16 border-b border-slate-800/80`}>
         {!collapsed ? (
@@ -484,7 +484,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                         <span
                           dir="ltr"
                           className={`px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-slate-950 shrink-0 ${
-                            collapsed ? 'absolute -top-1 -left-1 px-1.5' : ''
+                            collapsed ? 'absolute -top-1 -end-1 px-1.5' : ''
                           }`}
                         >
                           {(item as any).badgeCount}
@@ -522,7 +522,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                     {settingsOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                   </button>
                   {settingsOpen && (
-                    <div className="mr-4 pr-3 border-r border-slate-800/80 mt-1 space-y-1 animate-slide-down">
+                    <div className="ms-4 ps-3 border-s border-slate-800/80 mt-1 space-y-1 animate-slide-down">
                       {settingsSubmenu.filter(s => s.visible).map((subItem, sIdx) => {
                         const active = isRouteActive(subItem.path)
                         return (
@@ -590,11 +590,12 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-slate-950 text-[var(--text-color)]" dir="rtl">
+    <div className="flex min-h-screen w-full max-w-full bg-slate-950 text-[var(--text-color)]" dir="rtl">
       
-      {/* 1. Desktop Sidebar */}
-      <aside 
-        className={`hidden lg:flex lg:flex-col fixed right-0 top-0 bottom-0 h-dvh z-45 transition-all duration-300 ${
+      {/* 1. Desktop Sidebar (in-flow sticky inline-start column — never overlaps or drifts in RTL/zoom) */}
+      <aside
+        data-admin-desktop-sidebar
+        className={`hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:self-start lg:h-screen lg:shrink-0 z-40 transition-[width] duration-300 overflow-hidden ${
           sidebarCollapsed ? 'w-20' : 'w-[280px]'
         }`}
       >
@@ -611,22 +612,21 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
           />
           {/* Drawer Body */}
-          <aside className="fixed top-0 right-0 w-[280px] max-w-[85vw] h-dvh bg-slate-900 border-l border-slate-800 animate-slide-in-right z-[1000] flex flex-col overflow-hidden">
+          <aside
+            data-admin-mobile-sidebar
+            className="fixed inset-y-0 start-0 w-[280px] max-w-[85vw] bg-slate-900 border-e border-slate-800 animate-slide-in-right z-[1000] flex flex-col overflow-hidden"
+          >
             {renderSidebarContent(true)}
           </aside>
         </>
       )}
 
-      {/* 3. Main Content Wrapper */}
-      <div 
-        className={`flex flex-col flex-1 min-w-0 w-full min-h-screen transition-all duration-300 ${
-          sidebarCollapsed ? 'lg:pr-20' : 'lg:pr-[280px]'
-        }`}
-      >
+      {/* 3. Main Content Wrapper (takes exact remaining inline width automatically) */}
+      <div className="flex flex-col flex-1 min-w-0 min-h-screen">
         
         {/* Top Header: Fixed height 72px */}
         <header 
-          className={`sticky top-0 z-[1000] w-full flex items-center justify-between h-[72px] px-6 border-b transition-all duration-300 ${
+          className={`sticky top-0 z-30 w-full flex items-center justify-between h-[72px] px-4 sm:px-6 border-b transition-all duration-300 ${
             theme === 'light' ? 'border-b-slate-200 text-slate-900' : 'border-b-slate-800/80 text-slate-100'
           }`}
         >
@@ -634,15 +634,18 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
           <div className={`absolute inset-0 backdrop-blur-md -z-10 ${
             theme === 'light' ? 'bg-white/80 shadow-sm' : 'bg-slate-950/80'
           }`}></div>
-          {/* Right Side: Mobile Menu Button (Hamburger) & Page Title */}
-          <div className="flex items-center gap-4">
+          {/* Inline-Start Side: Mobile Menu Button (Hamburger) & Page Title */}
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <button
+              type="button"
+              data-admin-hamburger
+              aria-label="فتح القائمة الجانبية"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden flex items-center justify-center p-2 rounded-xl bg-slate-900/40 border border-slate-800/80 text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer"
+              className="flex lg:hidden items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-xl bg-slate-900/40 border border-slate-800/80 text-[var(--text-secondary)] hover:text-[var(--text-color)] cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-5 h-5 shrink-0" />
             </button>
-            <h1 className="text-base sm:text-lg font-black text-[var(--text-color)]">{getPageTitle()}</h1>
+            <h1 className="text-base sm:text-lg font-black text-[var(--text-color)] truncate">{getPageTitle()}</h1>
           </div>
 
           {/* Left Side: Header Controls */}
@@ -669,7 +672,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4.5 h-4.5 bg-rose-500 text-[9px] font-black text-white flex items-center justify-center rounded-full animate-pulse border border-slate-950">
+                  <span className="absolute -top-1 -start-1 w-4.5 h-4.5 bg-rose-500 text-[9px] font-black text-white flex items-center justify-center rounded-full animate-pulse border border-slate-950">
                     {unreadCount}
                   </span>
                 )}
@@ -701,7 +704,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               </button>
 
               {showProfileMenu && (
-                <div className="absolute left-0 mt-3 w-48 bg-[var(--surface-bg)] border border-[var(--border-color)] rounded-2xl shadow-[0_15px_40px_rgba(0,0,0,0.5)] z-50 py-1.5 animate-slide-down">
+                <div className="absolute end-0 mt-3 w-48 bg-[var(--surface-bg)] border border-[var(--border-color)] rounded-2xl shadow-[0_15px_40px_rgba(0,0,0,0.5)] z-50 py-1.5 animate-slide-down">
                   <div className="px-4 py-2 border-b border-[var(--border-color)]">
                     <span className="block text-xs font-bold text-[var(--text-color)] truncate">{user?.name}</span>
                     <span className="block text-[10px] text-indigo-400 mt-0.5 capitalize">مدير النظام</span>
@@ -716,7 +719,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                   </Link>
                   <button 
                     onClick={handleLogout}
-                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs text-rose-500 hover:text-white hover:bg-rose-600/10 border-none bg-transparent cursor-pointer text-right"
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs text-rose-500 hover:text-white hover:bg-rose-600/10 border-none bg-transparent cursor-pointer text-start"
                   >
                     <LogOut className="w-4 h-4 text-rose-500" />
                     <span>تسجيل الخروج</span>
@@ -730,7 +733,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         {/* 4. Page Content area */}
         <main className="flex-1 min-w-0 w-full p-4 sm:p-6 md:p-8 max-w-[1600px] mx-auto space-y-6">
           {isMaintenanceActive && (
-            <div className="flex items-center justify-between gap-3 p-4 bg-amber-500/10 border border-amber-500/25 text-amber-500 rounded-2xl max-h-[56px] overflow-hidden select-none text-right" dir="rtl">
+            <div className="flex items-center justify-between gap-3 p-4 bg-amber-500/10 border border-amber-500/25 text-amber-500 rounded-2xl max-h-[56px] overflow-hidden select-none text-start" dir="rtl">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
                 <div className="flex items-center gap-2">
