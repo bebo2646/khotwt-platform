@@ -1051,7 +1051,7 @@ export default function TeachersList() {
                               onClick={() => handleEditClick(t)}
                               title="تعديل بيانات المعلم"
                               aria-label={`تعديل بيانات ${t.name}`}
-                              className="hidden xl:inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] hover:bg-brand-primary/10 rounded-xl text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all text-xs font-bold shrink-0"
+                              className="hidden 2xl:inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] hover:bg-brand-primary/10 rounded-xl text-[var(--text-secondary)] hover:text-brand-primary cursor-pointer transition-all text-xs font-bold shrink-0"
                             >
                               <Edit3 className="w-4 h-4 text-amber-500 shrink-0" />
                               <span>تعديل</span>

@@ -120,9 +120,36 @@ export default function PWAManager() {
     }
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js')
+      const hadController = !!navigator.serviceWorker.controller
+      let activeRegistration: ServiceWorkerRegistration | null = null
+
+      const handleControllerChange = () => {
+        // When a new SW activates via skipWaiting/clientsClaim on an already-controlled tab,
+        // surface the update banner (unless the user already clicked the update button, which reloads directly).
+        if (hadController && !updateTriggeredRef.current) {
+          setUpdateAvailable(true)
+        }
+      }
+
+      const checkForUpdate = () => {
+        if (document.visibilityState === 'visible' && activeRegistration) {
+          activeRegistration.update().catch(() => {})
+        }
+      }
+
+      navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange)
+      document.addEventListener('visibilitychange', checkForUpdate)
+      const updateInterval = window.setInterval(() => {
+        activeRegistration?.update().catch(() => {})
+      }, 5 * 60 * 1000)
+
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
         .then((reg) => {
+          activeRegistration = reg
           setSwRegistration(reg)
+
+          // Immediately check for a newer deployment on load
+          reg.update().catch(() => {})
 
           // If a new worker is already waiting, show the update banner
           if (reg.waiting && navigator.serviceWorker.controller) {
@@ -132,12 +159,15 @@ export default function PWAManager() {
           // Architecture ready for future push notifications
           preparePushNotifications(reg)
 
-          // Check for updates without auto-reloading
+          // Check for updates without force-reloading mid-session
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing
             if (newWorker) {
               newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                if (
+                  (newWorker.state === 'installed' || newWorker.state === 'activated') &&
+                  hadController
+                ) {
                   setUpdateAvailable(true)
                 }
               })
@@ -147,6 +177,12 @@ export default function PWAManager() {
         .catch((err) => {
           console.error('[PWA] Service Worker registration failed:', err)
         })
+
+      return () => {
+        navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange)
+        document.removeEventListener('visibilitychange', checkForUpdate)
+        window.clearInterval(updateInterval)
+      }
     }
   }, [])
 
