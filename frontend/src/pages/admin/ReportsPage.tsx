@@ -17,6 +17,10 @@ interface SalesLog {
   funding_source?: string
   funding_label?: string
   is_non_cash?: boolean
+  is_unclassified?: boolean
+  is_void?: boolean
+  is_test?: boolean
+  void_reason?: string | null
   is_free?: boolean
   teacher_name?: string
   created_at: string
@@ -49,11 +53,15 @@ interface FundingSummary {
   cash_revenue: number
   non_cash_admin_credit_revenue: number
   unknown_funding_revenue: number
+  unclassified_revenue?: number
+  void_test_revenue?: number
   paid_sales_count: number
   free_enrollments_count: number
   cash_sales_count: number
   non_cash_sales_count: number
   mixed_sales_count: number
+  unclassified_sales_count?: number
+  void_test_count?: number
 }
 
 interface RefundLog {
@@ -92,6 +100,11 @@ function fundingBadgeClass(source?: string): string {
       return 'bg-amber-500/10 text-amber-400 border-amber-500/25'
     case 'mixed':
       return 'bg-sky-500/10 text-sky-400 border-sky-500/25'
+    case 'void':
+    case 'test':
+      return 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+    case 'unknown':
+      return 'bg-slate-500/15 text-slate-300 border-slate-400/35'
     case 'free':
       return 'bg-slate-500/10 text-slate-400 border-slate-500/25'
     default:
@@ -115,6 +128,7 @@ export default function ReportsPage() {
   const [platformShareTotal, setPlatformShareTotal] = React.useState<number>(0)
   const [subscriptionRevenueTotal, setSubscriptionRevenueTotal] = React.useState<number>(0)
   const [platformTotalIncome, setPlatformTotalIncome] = React.useState<number>(0)
+  const [paidSalesCount, setPaidSalesCount] = React.useState<number>(0)
   const [fundingSummary, setFundingSummary] = React.useState<FundingSummary | null>(null)
   const [loading, setLoading] = React.useState(true)
 
@@ -136,6 +150,7 @@ export default function ReportsPage() {
       setPlatformShareTotal(Number(payload.platform_share_total || 0))
       setSubscriptionRevenueTotal(Number(payload.subscription_revenue_total || 0))
       setPlatformTotalIncome(Number(payload.platform_total_income ?? (Number(payload.platform_share_total || 0) + Number(payload.subscription_revenue_total || 0))))
+      setPaidSalesCount(Number(payload.paid_sales_count ?? (payload.sales || []).length))
       setFundingSummary(payload.funding_summary || null)
       setTeacherRevenue(payload.teacher_revenue || [])
       setRefundLogs(payload.refund_logs || [])
@@ -247,7 +262,7 @@ export default function ReportsPage() {
             إجمالي المبيعات (GMV){excludeNonCash ? ' — نقدي فقط' : ''}
           </p>
           <p className="text-2xl font-black text-[var(--text-color)] tabular-money">{formatCurrencyEGP(totalRevenue)}</p>
-          <p className="text-[11px] text-slate-400">يشمل نصيب المعلمين + عمولة المنصة ({sales.length} فاتورة مدفوعة)</p>
+          <p className="text-[11px] text-slate-400">يشمل نصيب المعلمين + عمولة المنصة ({paidSalesCount} فاتورة مدفوعة)</p>
         </div>
 
         <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl space-y-1">
@@ -309,6 +324,32 @@ export default function ReportsPage() {
               <span className="text-base font-black text-slate-300">{fundingSummary.free_enrollments_count} تسجيل</span>
             </div>
           </div>
+          {((fundingSummary.unclassified_revenue ?? fundingSummary.unknown_funding_revenue ?? 0) > 0 || (fundingSummary.void_test_revenue ?? 0) > 0) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {(fundingSummary.unclassified_revenue ?? fundingSummary.unknown_funding_revenue ?? 0) > 0 && (
+                <div className="p-3.5 rounded-xl bg-slate-500/10 border border-slate-400/35 flex justify-between items-center">
+                  <div>
+                    <span className="text-slate-200 font-bold block">غير مصنف (سجلات قديمة بانتظار التصنيف)</span>
+                    <span className="text-[10px] text-slate-400">غير محتسب كنقدي تلقائياً ({fundingSummary.unclassified_sales_count ?? 0} عملية)</span>
+                  </div>
+                  <span className="text-base font-black text-slate-200 tabular-money">
+                    {formatCurrencyEGP(fundingSummary.unclassified_revenue ?? fundingSummary.unknown_funding_revenue ?? 0)}
+                  </span>
+                </div>
+              )}
+              {(fundingSummary.void_test_revenue ?? 0) > 0 && (
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 flex justify-between items-center">
+                  <div>
+                    <span className="text-rose-400 font-bold block">سجلات ملغاة / تجريبية (مستبعدة من الأرباح)</span>
+                    <span className="text-[10px] text-slate-400">تبقى ظاهرة للتدقيق فقط ({fundingSummary.void_test_count ?? 0} سجل)</span>
+                  </div>
+                  <span className="text-base font-black text-rose-400 tabular-money">
+                    {formatCurrencyEGP(fundingSummary.void_test_revenue ?? 0)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -405,6 +446,12 @@ export default function ReportsPage() {
                             <span>المعلم: {tx.teacher_name || 'المنصة'}</span>
                             <span>•</span>
                             <span>{new Date(tx.created_at).toLocaleString('ar-EG')}</span>
+                            {tx.void_reason && (
+                              <>
+                                <span>•</span>
+                                <span className="text-rose-400 font-medium">سبب الإلغاء: {tx.void_reason}</span>
+                              </>
+                            )}
                           </div>
                         </div>
                         <div className="text-left sm:text-right shrink-0 space-y-0.5">

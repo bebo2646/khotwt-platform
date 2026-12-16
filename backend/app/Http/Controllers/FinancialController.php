@@ -198,9 +198,12 @@ class FinancialController extends Controller
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
 
-        $baseContent = fn () => MoneyLedgerService::applyFilters(
-            MoneyLedger::whereIn('money_ledger.event_type', MoneyLedgerService::CONTENT_EVENT_TYPES),
-            $request
+        $baseContent = fn () => MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedgerService::applyFilters(
+                MoneyLedger::whereIn('money_ledger.event_type', MoneyLedgerService::CONTENT_EVENT_TYPES),
+                $request
+            ),
+            'money_ledger'
         );
 
         // Standard Revenue frames (all from money_ledger)
@@ -227,8 +230,11 @@ class FinancialController extends Controller
         $studentCodeRevenue = round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'student_code_redemption')->sum('money_ledger.amount_paid_piasters')) / 100, 2);
         $courseRevenue = round(((int) (clone $filteredLedger)->where('money_ledger.event_type', 'course_sale')->sum('money_ledger.amount_paid_piasters')) / 100, 2);
 
-        // Teacher SaaS Subscription Revenue from money_ledger (filtered by same period)
-        $saasLedger = MoneyLedger::where('money_ledger.event_type', 'subscription_payment');
+        // Teacher SaaS Subscription Revenue from money_ledger (filtered by same period, excluding void/test)
+        $saasLedger = MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedger::where('money_ledger.event_type', 'subscription_payment'),
+            'money_ledger'
+        );
         if ($request->filled('teacher_id')) {
             $saasLedger->where('money_ledger.teacher_id', $request->query('teacher_id'));
         }
@@ -236,9 +242,11 @@ class FinancialController extends Controller
         $totalSaasRevenue = round(((int) $saasLedger->sum('money_ledger.amount_paid_piasters')) / 100, 2);
         $totalPlatformIncome = round($totalPlatformEarnings + $totalSaasRevenue, 2);
 
-        // Payout balances strictly from money_ledger teacher_share minus completed payouts
-        $teacherShareQuery = MoneyLedger::whereNotNull('teacher_id')
-            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES);
+        // Payout balances strictly from money_ledger teacher_share minus completed payouts (excluding void/test)
+        $teacherShareQuery = MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedger::whereNotNull('teacher_id')
+                ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+        );
         if ($request->filled('teacher_id')) {
             $teacherShareQuery->where('teacher_id', $request->query('teacher_id'));
         }
@@ -391,9 +399,11 @@ class FinancialController extends Controller
                 ];
             });
 
-        // Negative Teacher Balances strictly from money_ledger
-        $teacherEarningsSum = MoneyLedger::whereNotNull('teacher_id')
-            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+        // Negative Teacher Balances strictly from money_ledger (excluding void/test)
+        $teacherEarningsSum = MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedger::whereNotNull('teacher_id')
+                ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+        )
             ->selectRaw('teacher_id, SUM(teacher_share) as total')
             ->groupBy('teacher_id')
             ->pluck('total', 'teacher_id');
@@ -448,6 +458,9 @@ class FinancialController extends Controller
         foreach ($filteredIds as $lid) {
             $meta = $fullFundingMap[$lid] ?? null;
             if (!$meta) continue;
+            if (!empty($meta['is_void']) || !empty($meta['is_test'])) {
+                continue;
+            }
             if (!empty($meta['is_free'])) {
                 $periodFreeCount++;
             } else {
@@ -566,7 +579,10 @@ class FinancialController extends Controller
                 'platform_share' => (float) $row->platform_share,
                 'payment_method' => $row->payment_method ?: 'wallet',
                 'wallet_transaction_id' => $row->source_table === 'wallet_transactions' ? $row->source_id : null,
-                'status' => 'paid',
+                'status' => ((bool) ($row->is_void ?? false)) ? 'void' : (((bool) ($row->is_test ?? false)) ? 'test' : 'paid'),
+                'is_void' => (bool) ($row->is_void ?? false),
+                'is_test' => (bool) ($row->is_test ?? false),
+                'void_reason' => $row->void_reason ?? null,
                 'activation_time' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
             ];
         });
@@ -724,8 +740,10 @@ class FinancialController extends Controller
         $startOfMonth = Carbon::now()->startOfMonth();
         $startOfYear = Carbon::now()->startOfYear();
 
-        $teacherRevenueStats = MoneyLedger::whereIn('teacher_id', $teacherIds)
-            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+        $teacherRevenueStats = MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedger::whereIn('teacher_id', $teacherIds)
+                ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+        )
             ->selectRaw("
                 teacher_id,
                 SUM(amount_paid) as total_revenue,

@@ -43,6 +43,8 @@ interface StatsData {
   platform_monthly_income?: number
   cash_revenue?: number
   non_cash_admin_credit_revenue?: number
+  unclassified_revenue?: number
+  void_test_revenue?: number
   paid_sales_count?: number
   free_enrollments_count?: number
   funding_summary?: {
@@ -431,6 +433,7 @@ export default function Dashboard() {
         const platformTotalIncome = Number(stats.platform_total_income ?? (commLifetime + subLifetime))
         const cashRev = Number(stats.cash_revenue ?? stats.funding_summary?.cash_revenue ?? 0)
         const nonCashRev = Number(stats.non_cash_admin_credit_revenue ?? stats.funding_summary?.non_cash_admin_credit_revenue ?? 0)
+        const unclassifiedRev = Number(stats.unclassified_revenue ?? stats.funding_summary?.unknown_funding_revenue ?? 0)
         const freeCount = Number(stats.free_enrollments_count ?? stats.funding_summary?.free_enrollments_count ?? 0)
         return (
         <>
@@ -461,6 +464,12 @@ export default function Dashboard() {
                   <span className="text-[11px] font-bold text-amber-400">{nonCashRev.toFixed(2)} ج.م</span>
                 </div>
               </div>
+              {unclassifiedRev > 0 && (
+                <div className="pt-1.5 border-t border-slate-800/80 flex items-center justify-between">
+                  <span className="text-[9px] text-slate-300">غير مصنف (سجل قديم)</span>
+                  <span className="text-[11px] font-bold text-slate-200">{unclassifiedRev.toFixed(2)} ج.م</span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800/80">
                 <div>
                   <span className="text-[9px] text-[var(--text-secondary)] block">المسترجع</span>

@@ -2521,6 +2521,20 @@ class SubscriptionController extends Controller
             ->get()
             ->map(function ($inv) {
                 $isOverdue = $inv->status === 'Pending' && $inv->period_end && Carbon::parse($inv->period_end)->isPast();
+                $rawMethod = $inv->payment_method ?? null;
+                $isTest = (bool) ($inv->is_test ?? false);
+                $isNonCash = (bool) ($inv->is_non_cash ?? false) || $isTest;
+                $isUnclassified = $inv->status === 'Paid' && !$isTest && !$isNonCash && ($rawMethod === null || $rawMethod === '');
+                $classificationStatus = $isTest
+                    ? 'test'
+                    : ($isNonCash ? 'non_cash' : ($isUnclassified ? 'unclassified' : ($inv->status === 'Paid' ? 'cash' : 'pending')));
+                $classificationLabel = match ($classificationStatus) {
+                    'test' => 'تجريبي',
+                    'non_cash' => 'تفعيل إداري (غير نقدي)',
+                    'unclassified' => 'غير مصنف (سجل قديم)',
+                    'cash' => 'نقدي مؤكد',
+                    default => 'معلّق',
+                };
                 return [
                     'id' => $inv->id,
                     'teacher_id' => $inv->teacher_id,
@@ -2542,9 +2556,12 @@ class SubscriptionController extends Controller
                     'due_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->due_amount_piasters),
                     'status' => $isOverdue ? 'Overdue' : $inv->status,
                     'raw_status' => $inv->status,
-                    'payment_method' => $inv->payment_method ?? 'manual_transfer',
-                    'is_non_cash' => (bool) ($inv->is_non_cash ?? false),
-                    'is_test' => (bool) ($inv->is_test ?? false),
+                    'payment_method' => $rawMethod ?? ($isUnclassified ? 'unclassified' : 'manual_transfer'),
+                    'is_non_cash' => $isNonCash,
+                    'is_test' => $isTest,
+                    'is_unclassified' => $isUnclassified,
+                    'classification_status' => $classificationStatus,
+                    'classification_label' => $classificationLabel,
                     'receipt_reference' => $inv->receipt_reference ?? null,
                     'confirmed_by' => $inv->confirmed_by,
                     'confirmed_by_name' => $inv->confirmed_by_name ?? null,

@@ -211,9 +211,11 @@ class TeacherSubscriptionBillingService
                 ->pluck('enrollments.student_id')
             : collect();
 
-        $paidByLedger = MoneyLedger::where('teacher_id', $teacherId)
-            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
-            ->where('amount_paid_piasters', '>', 0)
+        $paidByLedger = MoneyLedgerService::excludeVoidOrTest(
+            MoneyLedger::where('teacher_id', $teacherId)
+                ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+                ->where('amount_paid_piasters', '>', 0)
+        )
             ->whereIn('student_id', $activeStudentIds)
             ->distinct()
             ->pluck('student_id');

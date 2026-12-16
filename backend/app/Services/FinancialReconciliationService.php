@@ -197,6 +197,7 @@ class FinancialReconciliationService
 
             $rowCashP = 0;
             $rowNonCashP = 0;
+            $rowUnknownP = 0;
             $remainingToCover = $amountP;
 
             if ($sid && isset($studentCreditEvents[$sid])) {
@@ -223,36 +224,40 @@ class FinancialReconciliationService
                     $remainingToCover -= $take;
                     if ($bucket['source'] === self::FUNDING_ADMIN_CREDIT) {
                         $rowNonCashP += $take;
-                    } else {
+                    } elseif ($bucket['source'] === self::FUNDING_CASH_CODE) {
                         $rowCashP += $take;
+                    } else {
+                        $rowUnknownP += $take;
                     }
                 }
                 unset($bucket);
             }
 
+            $totalUnknownP = $rowUnknownP + $remainingToCover;
+
             // Determine classification
-            if ($rowNonCashP > 0 && $rowCashP === 0 && $remainingToCover === 0) {
+            if ($rowNonCashP > 0 && $rowCashP === 0 && $totalUnknownP === 0) {
                 $source = self::FUNDING_ADMIN_CREDIT;
                 $label = 'رصيد إداري يدوي (غير نقدي)';
                 $nonCashPiasters += $rowNonCashP;
                 $nonCashCount++;
-            } elseif ($rowCashP > 0 && $rowNonCashP === 0 && $remainingToCover === 0) {
+            } elseif ($rowCashP > 0 && $rowNonCashP === 0 && $totalUnknownP === 0) {
                 $source = self::FUNDING_CASH_CODE;
                 $label = 'محفظة (شحن بكود)';
                 $cashPiasters += $rowCashP;
                 $cashCount++;
-            } elseif ($rowNonCashP > 0 && ($rowCashP > 0 || $remainingToCover > 0)) {
+            } elseif (($rowNonCashP > 0 && ($rowCashP > 0 || $totalUnknownP > 0)) || ($rowCashP > 0 && $totalUnknownP > 0)) {
                 $source = self::FUNDING_MIXED;
-                $label = 'مختلط (كود + رصيد إداري)';
+                $label = $rowNonCashP > 0 ? 'مختلط (كود + رصيد إداري)' : 'مختلط (نقدي + غير مصنف)';
                 $nonCashPiasters += $rowNonCashP;
                 $cashPiasters += $rowCashP;
-                $unknownPiasters += $remainingToCover;
+                $unknownPiasters += $totalUnknownP;
                 $mixedCount++;
             } else {
-                // No credit trail found (legacy wallet row with null classification — NEVER silently counted as cash)
+                // No confirmed credit trail found (legacy wallet row with null classification — NEVER silently counted as cash)
                 $source = self::FUNDING_UNKNOWN;
                 $label = 'غير مصنف (سجل قديم)';
-                $unknownPiasters += $remainingToCover;
+                $unknownPiasters += $totalUnknownP;
                 $unknownCount++;
             }
 
@@ -261,7 +266,7 @@ class FinancialReconciliationService
                 'funding_label' => $label,
                 'cash_piasters' => $rowCashP,
                 'non_cash_piasters' => $rowNonCashP,
-                'unknown_piasters' => $remainingToCover,
+                'unknown_piasters' => $totalUnknownP,
                 'is_non_cash' => $source === self::FUNDING_ADMIN_CREDIT,
                 'is_unclassified' => $source === self::FUNDING_UNKNOWN,
                 'is_free' => false,
@@ -317,19 +322,25 @@ class FinancialReconciliationService
 
         $hasCash = false;
         $hasAdmin = false;
+        $hasUnknown = false;
         foreach ($events as $ev) {
             if ($ev['source'] === self::FUNDING_ADMIN_CREDIT) {
                 $hasAdmin = true;
-            } else {
+            } elseif ($ev['source'] === self::FUNDING_CASH_CODE) {
                 $hasCash = true;
+            } else {
+                $hasUnknown = true;
             }
         }
 
-        if ($hasAdmin && !$hasCash) {
+        if ($hasAdmin && !$hasCash && !$hasUnknown) {
             return self::FUNDING_ADMIN_CREDIT;
         }
-        if ($hasCash && !$hasAdmin) {
+        if ($hasCash && !$hasAdmin && !$hasUnknown) {
             return self::FUNDING_CASH_CODE;
+        }
+        if (!$hasCash && !$hasAdmin && $hasUnknown) {
+            return self::FUNDING_UNKNOWN;
         }
         return self::FUNDING_MIXED;
     }
@@ -352,17 +363,24 @@ class FinancialReconciliationService
 
         // 1. Wallet transactions (recharge) for existing wallets
         if (Schema::hasTable('wallet_transactions') && Schema::hasTable('wallets')) {
+            $hasAuditCols = MoneyLedgerService::hasWalletAuditColumns();
+            $selectCols = [
+                'wallets.student_id',
+                'wallet_transactions.amount',
+                'wallet_transactions.description',
+                'wallet_transactions.reference_id',
+                'wallet_transactions.created_at',
+            ];
+            if ($hasAuditCols) {
+                $selectCols[] = 'wallet_transactions.cash_status';
+                $selectCols[] = 'wallet_transactions.source_type';
+            }
+
             $recharges = DB::table('wallet_transactions')
                 ->join('wallets', 'wallet_transactions.wallet_id', '=', 'wallets.id')
                 ->whereIn('wallets.student_id', $studentIds)
                 ->where('wallet_transactions.type', 'recharge')
-                ->select(
-                    'wallets.student_id',
-                    'wallet_transactions.amount',
-                    'wallet_transactions.description',
-                    'wallet_transactions.reference_id',
-                    'wallet_transactions.created_at'
-                )
+                ->select($selectCols)
                 ->orderBy('wallet_transactions.created_at')
                 ->orderBy('wallet_transactions.id')
                 ->get();
@@ -380,11 +398,23 @@ class FinancialReconciliationService
                     continue;
                 }
 
+                $storedCashStatus = $hasAuditCols ? ($tx->cash_status ?? null) : null;
                 $isAdminCredit = str_contains($desc, 'بواسطة المسؤول')
                     || str_contains($desc, 'إضافة رصيد')
-                    || ($tx->reference_id === null && !str_contains($desc, 'كود'));
+                    || ($hasAuditCols && ($tx->source_type ?? null) === 'admin_credit');
 
-                $source = $isAdminCredit ? self::FUNDING_ADMIN_CREDIT : self::FUNDING_CASH_CODE;
+                if ($storedCashStatus === 'cash') {
+                    $source = self::FUNDING_CASH_CODE;
+                } elseif (in_array($storedCashStatus, ['non_cash', 'test'], true)) {
+                    $source = self::FUNDING_ADMIN_CREDIT;
+                } elseif ($storedCashStatus === 'unclassified') {
+                    $source = self::FUNDING_UNKNOWN;
+                } elseif ($isAdminCredit) {
+                    $source = self::FUNDING_ADMIN_CREDIT;
+                } else {
+                    // Legacy row with NULL cash_status: NEVER silently count as cash until explicitly classified
+                    $source = self::FUNDING_UNKNOWN;
+                }
                 $at = (string) ($tx->created_at ?? '');
                 $sid = (int) $tx->student_id;
 

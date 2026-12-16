@@ -393,6 +393,18 @@ class FinanceOsAndBillingModelsTest extends TestCase
         $this->assertEquals(210.00, (float) $dash['pending_teacher_payouts']);
         $this->assertEquals(200.00, (float) $dash['void_test_revenue']);
 
+        // 2b. Excluded from /api/admin/financial/dashboard totals & stays visible/labeled in /api/admin/financial/transactions
+        $finDash = $this->actingAs($admin)->getJson('/api/admin/financial/dashboard?range=all')->assertStatus(200)->json();
+        $this->assertEquals(300.00, (float) $finDash['summary']['filtered_total']);
+        $this->assertEquals(210.00, (float) $finDash['summary']['teachers_earnings']);
+        $this->assertEquals(90.00, (float) $finDash['summary']['platform_commission']);
+
+        $finTx = $this->actingAs($admin)->getJson('/api/admin/financial/transactions?range=all')->assertStatus(200)->json('data');
+        $voidedFinTx = collect($finTx)->firstWhere('id', $sale2->id);
+        $this->assertNotNull($voidedFinTx);
+        $this->assertEquals('void', $voidedFinTx['status']);
+        $this->assertTrue((bool) $voidedFinTx['is_void']);
+
         // 3. Excluded from "real" revenue & report totals, yet STAYS VISIBLE and LABELED in default reports
         $rep = $this->actingAs($admin)->getJson('/api/admin/reports?range=all')->assertStatus(200)->json('data');
         $this->assertEquals(300.00, (float) $rep['total_revenue']);
@@ -454,18 +466,20 @@ class FinanceOsAndBillingModelsTest extends TestCase
             'end_date' => now()->addDays(30)->toDateString(),
         ]);
 
-        // 1. Legacy WalletTransaction with NULL cash_status and NULL source_type
+        // 1. Legacy WalletTransaction with NULL cash_status and NULL source_type (even with code-like text/reference)
         $wallet = Wallet::create(['student_id' => $student->id, 'balance' => 120.00]);
         WalletTransaction::create([
             'wallet_id' => $wallet->id,
             'type' => 'recharge',
             'amount' => 120.00,
-            'description' => 'شحن قديم قبل نظام التصنيف',
+            'description' => 'شحن المحفظة عن طريق كود: LEGACY99',
+            'reference_id' => 999,
             'cash_status' => null,
             'source_type' => null,
+            'created_at' => now()->subDays(6),
         ]);
 
-        // 2. Legacy MoneyLedger wallet purchase with NULL funding_source and no credit trail
+        // 2. Legacy MoneyLedger wallet purchase with NULL funding_source funded by that unclassified wallet recharge
         MoneyLedgerService::recordEvent([
             'event_type' => 'course_sale',
             'amount_paid_piasters' => 10000,
@@ -518,5 +532,120 @@ class FinanceOsAndBillingModelsTest extends TestCase
         $this->assertEquals(0.00, (float) $subs['summary']['cash_revenue']);
         $this->assertEquals(300.00, (float) $subs['summary']['unclassified_revenue']);
         $this->assertEquals('unclassified', $subs['payments'][0]['classification_status']);
+
+        // Verify teacher payable balance does NOT silently include unclassified legacy sales as payable cash
+        $payouts = $this->actingAs($admin)->getJson('/api/admin/payouts')->assertStatus(200)->json();
+        $tRow = collect($payouts['balances'])->firstWhere('id', $teacher->id);
+        $this->assertEquals(0.00, (float) $tRow['pending_payout']);
+    }
+
+    public function test_classify_legacy_command_defaults_to_dry_run_outputs_csv_and_does_not_mutate_database()
+    {
+        $admin = $this->createSuperAdmin();
+        $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'name' => 'مستر تيست']);
+        $teacher2 = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'name' => 'أحمد المعلم']);
+        $student = User::factory()->create(['role' => 'student', 'status' => 'active']);
+        $plan = $this->createPlan(['price' => 350, 'billing_type' => 'monthly']);
+        $sub1 = TeacherSubscription::create([
+            'teacher_id' => $teacher->id,
+            'plan_id' => $plan->id,
+            'status' => 'Active',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(30)->toDateString(),
+        ]);
+        $sub2 = TeacherSubscription::create([
+            'teacher_id' => $teacher2->id,
+            'plan_id' => $plan->id,
+            'status' => 'Active',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(30)->toDateString(),
+        ]);
+
+        // Seed 7 legacy admin-activated subscription_payments (#5 & #6 test, others non-cash pending owner confirmation)
+        for ($i = 1; $i <= 7; $i++) {
+            SubscriptionPayment::create([
+                'teacher_subscription_id' => in_array($i, [5, 6], true) ? $sub1->id : $sub2->id,
+                'amount' => $i === 5 ? 699 : ($i === 6 ? 20 : 350),
+                'payment_status' => 'Paid',
+                'payment_date' => now()->subDays(10 - $i),
+                'admin_id' => $admin->id,
+                'admin_name' => $admin->name,
+                'payment_method' => null,
+                'is_non_cash' => false,
+                'is_test' => false,
+            ]);
+        }
+
+        // Seed 8 legacy money_ledger rows (#4, #5, #7, #8 should be proposed as is_test)
+        for ($i = 1; $i <= 8; $i++) {
+            MoneyLedgerService::recordEvent([
+                'event_type' => 'course_sale',
+                'amount_paid_piasters' => 5000,
+                'teacher_share_piasters' => 5000,
+                'platform_share_piasters' => 0,
+                'teacher_id' => $teacher2->id,
+                'student_id' => $student->id,
+                'payment_method' => 'wallet',
+                'idempotency_key' => "legacy-ml-{$i}",
+                'occurred_at' => now()->subDays(9 - $i),
+            ]);
+        }
+
+        // Seed legacy wallet_transactions with NULL cash_status (code redemption vs admin credit)
+        $code = \App\Models\PurchaseCode::create([
+            'code' => 'LEGACY-CODE-1',
+            'type' => 'wallet',
+            'code_type' => 'wallet',
+            'amount' => 200.00,
+            'is_redeemed' => true,
+            'redeemed_by' => $student->id,
+            'redeemed_at' => now()->subDays(5),
+        ]);
+        $wallet = Wallet::create(['student_id' => $student->id, 'balance' => 300.00]);
+        $wtxCode = WalletTransaction::create([
+            'wallet_id' => $wallet->id,
+            'type' => 'recharge',
+            'amount' => 200.00,
+            'description' => 'شحن المحفظة عن طريق كود: LEGACY-CODE-1',
+            'reference_id' => $code->id,
+            'cash_status' => null,
+            'source_type' => null,
+        ]);
+        $wtxAdmin = WalletTransaction::create([
+            'wallet_id' => $wallet->id,
+            'type' => 'recharge',
+            'amount' => 100.00,
+            'description' => 'إضافة رصيد بواسطة المسؤول',
+            'reference_id' => null,
+            'cash_status' => null,
+            'source_type' => null,
+        ]);
+
+        $csvPath = storage_path('framework/testing/classify_legacy_test_' . uniqid() . '.csv');
+        $exitCode = \Illuminate\Support\Facades\Artisan::call('finance:classify-legacy', [
+            '--dry-run' => true,
+            '--csv' => $csvPath,
+        ]);
+
+        $this->assertEquals(0, $exitCode);
+        $this->assertFileExists($csvPath);
+        $csv = file_get_contents($csvPath);
+        $this->assertStringContainsString('subscription_payments,5,', $csv);
+        $this->assertStringContainsString('subscription_payments,6,', $csv);
+        $this->assertStringContainsString('money_ledger,4,', $csv);
+        $this->assertStringContainsString('money_ledger,5,', $csv);
+        $this->assertStringContainsString('money_ledger,7,', $csv);
+        $this->assertStringContainsString('money_ledger,8,', $csv);
+        $this->assertStringContainsString("wallet_transactions,{$wtxCode->id},", $csv);
+        $this->assertStringContainsString("wallet_transactions,{$wtxAdmin->id},", $csv);
+        $this->assertStringContainsString('dry_run', $csv);
+        @unlink($csvPath);
+
+        // Verify dry-run performed ZERO database writes
+        $this->assertFalse((bool) SubscriptionPayment::find(5)->is_test);
+        $this->assertFalse((bool) SubscriptionPayment::find(1)->is_non_cash);
+        $this->assertFalse((bool) MoneyLedger::find(4)->is_test);
+        $this->assertNull($wtxCode->fresh()->cash_status);
+        $this->assertNull($wtxAdmin->fresh()->cash_status);
     }
 }

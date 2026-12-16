@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Schema;
 class ClassifyLegacyFinanceCommand extends Command
 {
     protected $signature = 'finance:classify-legacy
+        {--dry-run : Preview proposed classifications without modifying the database (default)}
         {--apply : Apply proposed classifications to the database (default is read-only dry-run)}
         {--csv= : Export proposed changes to a UTF-8 CSV file path}';
 
@@ -37,8 +38,14 @@ class ClassifyLegacyFinanceCommand extends Command
 
     public function handle(): int
     {
+        $dryRun = (bool) $this->option('dry-run');
         $apply = (bool) $this->option('apply');
         $csvPath = $this->option('csv');
+
+        if ($dryRun && $apply) {
+            $this->error('Cannot combine --dry-run and --apply in the same invocation.');
+            return self::FAILURE;
+        }
 
         $modeLabel = $apply ? 'APPLY MODE (WRITING CHANGES)' : 'DRY-RUN MODE (READ-ONLY — NO DB WRITES)';
         $this->info("=== KHATWTAK LEGACY FINANCE CLASSIFICATION [{$modeLabel}] ===");

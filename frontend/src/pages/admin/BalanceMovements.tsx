@@ -29,7 +29,7 @@ interface MovementRow {
   balance_after: number | null
   source_type: string
   source_label: string
-  cash_status: 'cash' | 'non_cash' | 'test'
+  cash_status: 'cash' | 'non_cash' | 'test' | 'unclassified'
   cash_status_label: string
   category: string | null
   category_label: string | null
@@ -284,6 +284,11 @@ export default function BalanceMovements() {
           <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl">
             <span className="text-xs text-[var(--text-secondary)] font-bold block">حجم الرصيد الإداري (غير نقدي)</span>
             <div className="text-2xl font-black text-amber-400 mt-1.5 tabular-money">{formatCurrencyEGP(summary.non_cash_volume)}</div>
+            {(summary.unclassified_volume ?? 0) > 0 && (
+              <p className="text-[11px] text-slate-300 mt-1">
+                غير مصنف (سجلات قديمة): <span className="font-bold tabular-money">{formatCurrencyEGP(summary.unclassified_volume ?? 0)}</span>
+              </p>
+            )}
           </div>
           <div className="bg-brand-card border border-[var(--border-color)] p-5 rounded-2xl">
             <span className="text-xs text-[var(--text-secondary)] font-bold block">حجم الحركات التجريبية</span>
