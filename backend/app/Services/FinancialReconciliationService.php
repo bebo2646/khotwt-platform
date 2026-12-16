@@ -77,34 +77,37 @@ class FinancialReconciliationService
         $cashPiasters = 0;
         $nonCashPiasters = 0;
         $unknownPiasters = 0;
+        $voidTestPiasters = 0;
         $paidCount = 0;
         $freeCount = 0;
         $cashCount = 0;
         $nonCashCount = 0;
         $mixedCount = 0;
+        $unknownCount = 0;
+        $voidTestCount = 0;
 
         foreach ($chronological as $row) {
             $amountP = (int) $row->amount_paid_piasters;
             $isVoid = (bool) ($row->is_void ?? false);
             $isTest = (bool) ($row->is_test ?? false);
 
-            // Explicitly voided or test-flagged rows: kept for audit, excluded from real/payable revenue
+            // Explicitly voided or test-flagged rows: kept visible for audit, excluded from real/payable revenue & totals
             if ($isVoid || $isTest) {
-                if ($amountP > 0) {
-                    $paidCount++;
-                    $totalPaidPiasters += $amountP;
-                    $nonCashPiasters += $amountP;
-                    $nonCashCount++;
+                if ($amountP != 0) {
+                    $voidTestPiasters += $amountP;
+                    $voidTestCount++;
                 }
                 $rowFunding[$row->id] = [
                     'funding_source' => $isVoid ? 'void' : 'test',
                     'funding_label' => $isVoid ? 'ملغى / تجريبي (غير محتسب)' : 'حساب تجريبي (غير محتسب)',
                     'cash_piasters' => 0,
-                    'non_cash_piasters' => $amountP,
+                    'non_cash_piasters' => 0,
+                    'void_test_piasters' => $amountP,
                     'is_non_cash' => true,
                     'is_free' => $amountP === 0,
                     'is_test' => $isTest,
                     'is_void' => $isVoid,
+                    'is_unclassified' => false,
                     'is_payable' => false,
                 ];
                 continue;
@@ -246,10 +249,11 @@ class FinancialReconciliationService
                 $unknownPiasters += $remainingToCover;
                 $mixedCount++;
             } else {
-                // No credit trail found (e.g. legacy wallet recharge before audit logs)
+                // No credit trail found (legacy wallet row with null classification — NEVER silently counted as cash)
                 $source = self::FUNDING_UNKNOWN;
-                $label = 'محفظة (مصدر غير محدد)';
+                $label = 'غير مصنف (سجل قديم)';
                 $unknownPiasters += $remainingToCover;
+                $unknownCount++;
             }
 
             $rowFunding[$row->id] = [
@@ -259,7 +263,10 @@ class FinancialReconciliationService
                 'non_cash_piasters' => $rowNonCashP,
                 'unknown_piasters' => $remainingToCover,
                 'is_non_cash' => $source === self::FUNDING_ADMIN_CREDIT,
+                'is_unclassified' => $source === self::FUNDING_UNKNOWN,
                 'is_free' => false,
+                'is_test' => false,
+                'is_void' => false,
             ];
         }
 
@@ -270,15 +277,20 @@ class FinancialReconciliationService
                 'cash_revenue' => round($cashPiasters / 100, 2),
                 'non_cash_admin_credit_revenue' => round($nonCashPiasters / 100, 2),
                 'unknown_funding_revenue' => round($unknownPiasters / 100, 2),
+                'unclassified_revenue' => round($unknownPiasters / 100, 2),
+                'void_test_revenue' => round($voidTestPiasters / 100, 2),
                 'total_paid_piasters' => $totalPaidPiasters,
                 'cash_piasters' => $cashPiasters,
                 'non_cash_piasters' => $nonCashPiasters,
                 'unknown_piasters' => $unknownPiasters,
+                'void_test_piasters' => $voidTestPiasters,
                 'paid_sales_count' => $paidCount,
                 'free_enrollments_count' => $freeCount,
                 'cash_sales_count' => $cashCount,
                 'non_cash_sales_count' => $nonCashCount,
                 'mixed_sales_count' => $mixedCount,
+                'unclassified_sales_count' => $unknownCount,
+                'void_test_count' => $voidTestCount,
             ],
         ];
     }
@@ -648,12 +660,18 @@ class FinancialReconciliationService
         $totals = [
             'payable_earned_p' => 0,
             'non_cash_unpayable_p' => 0,
+            'unclassified_teacher_p' => 0,
+            'void_test_teacher_p' => 0,
             'completed_payouts_p' => 0,
             'payable_pending_p' => 0,
             'cash_platform_p' => 0,
             'non_cash_platform_p' => 0,
+            'unclassified_platform_p' => 0,
+            'void_test_platform_p' => 0,
             'cash_gross_p' => 0,
             'non_cash_gross_p' => 0,
+            'unclassified_gross_p' => 0,
+            'void_test_gross_p' => 0,
         ];
 
         $byTeacher = $allContent->whereNotNull('teacher_id')->groupBy('teacher_id');
@@ -662,10 +680,16 @@ class FinancialReconciliationService
             $rows = $byTeacher->get($t->id, collect());
             $payableEarnedP = 0;
             $nonCashTeacherP = 0;
+            $unclassifiedTeacherP = 0;
+            $voidTestTeacherP = 0;
             $cashPlatformP = 0;
             $nonCashPlatformP = 0;
+            $unclassifiedPlatformP = 0;
+            $voidTestPlatformP = 0;
             $cashGrossP = 0;
             $nonCashGrossP = 0;
+            $unclassifiedGrossP = 0;
+            $voidTestGrossP = 0;
             $totalGrossP = 0;
             $totalTeacherP = 0;
             $totalPlatformP = 0;
@@ -679,18 +703,37 @@ class FinancialReconciliationService
                 }
 
                 $meta = $rowFunding[$row->id] ?? null;
-                $isNonCashOrVoid = $meta
-                    ? (!empty($meta['is_non_cash']) || !empty($meta['is_void']) || !empty($meta['is_test']))
-                    : ((bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false) || ($row->funding_source === self::FUNDING_ADMIN_CREDIT));
+                $isVoidOrTest = $meta
+                    ? (!empty($meta['is_void']) || !empty($meta['is_test']))
+                    : ((bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false));
+                $isNonCash = $meta
+                    ? !empty($meta['is_non_cash'])
+                    : ($row->funding_source === self::FUNDING_ADMIN_CREDIT);
+                $isUnclassified = $meta
+                    ? (!empty($meta['is_unclassified']) || ($meta['funding_source'] ?? '') === self::FUNDING_UNKNOWN)
+                    : ($row->funding_source === null || $row->funding_source === self::FUNDING_UNKNOWN);
+
+                if ($isVoidOrTest) {
+                    // Explicitly excluded from total earnings, platform earnings, and payable balances
+                    $voidTestGrossP += $amtP;
+                    $voidTestTeacherP += $tShareP;
+                    $voidTestPlatformP += $pShareP;
+                    continue;
+                }
 
                 $totalGrossP += $amtP;
                 $totalTeacherP += $tShareP;
                 $totalPlatformP += $pShareP;
 
-                if ($isNonCashOrVoid) {
+                if ($isNonCash) {
                     $nonCashGrossP += $amtP;
                     $nonCashTeacherP += $tShareP;
                     $nonCashPlatformP += $pShareP;
+                } elseif ($isUnclassified) {
+                    // Legacy row with null/unclassified origin: NEVER silently treated as confirmed cash
+                    $unclassifiedGrossP += $amtP;
+                    $unclassifiedTeacherP += $tShareP;
+                    $unclassifiedPlatformP += $pShareP;
                 } else {
                     $cashGrossP += $amtP;
                     $payableEarnedP += $tShareP;
@@ -704,24 +747,35 @@ class FinancialReconciliationService
 
             $totals['payable_earned_p'] += $payableEarnedP;
             $totals['non_cash_unpayable_p'] += $nonCashTeacherP;
+            $totals['unclassified_teacher_p'] += $unclassifiedTeacherP;
+            $totals['void_test_teacher_p'] += $voidTestTeacherP;
             $totals['completed_payouts_p'] += $paidOutP;
             $totals['payable_pending_p'] += $payablePendingP;
             $totals['cash_platform_p'] += $cashPlatformP;
             $totals['non_cash_platform_p'] += $nonCashPlatformP;
+            $totals['unclassified_platform_p'] += $unclassifiedPlatformP;
+            $totals['void_test_platform_p'] += $voidTestPlatformP;
             $totals['cash_gross_p'] += $cashGrossP;
             $totals['non_cash_gross_p'] += $nonCashGrossP;
+            $totals['unclassified_gross_p'] += $unclassifiedGrossP;
+            $totals['void_test_gross_p'] += $voidTestGrossP;
 
             $perTeacher[$t->id] = [
                 'teacher' => $t,
                 'total_gross_sales' => round($totalGrossP / 100, 2),
                 'cash_gross_sales' => round($cashGrossP / 100, 2),
                 'non_cash_gross_sales' => round($nonCashGrossP / 100, 2),
+                'unclassified_gross_sales' => round($unclassifiedGrossP / 100, 2),
+                'void_test_gross_sales' => round($voidTestGrossP / 100, 2),
                 'total_teacher_share' => round($totalTeacherP / 100, 2),
                 'payable_earned' => round($payableEarnedP / 100, 2),
                 'non_cash_unpayable_earnings' => round($nonCashTeacherP / 100, 2),
+                'unclassified_earnings' => round($unclassifiedTeacherP / 100, 2),
+                'void_test_earnings' => round($voidTestTeacherP / 100, 2),
                 'platform_commission_total' => round($totalPlatformP / 100, 2),
                 'cash_platform_commission' => round($cashPlatformP / 100, 2),
                 'non_cash_platform_commission' => round($nonCashPlatformP / 100, 2),
+                'unclassified_platform_commission' => round($unclassifiedPlatformP / 100, 2),
                 'completed_payouts' => $paidOutEgp,
                 'payable_balance' => round($payablePendingP / 100, 2),
             ];
@@ -733,12 +787,27 @@ class FinancialReconciliationService
             $pShareP = (int) $row->platform_share_piasters;
             if ($amtP === 0) continue;
             $meta = $rowFunding[$row->id] ?? null;
-            $isNonCashOrVoid = $meta
-                ? (!empty($meta['is_non_cash']) || !empty($meta['is_void']) || !empty($meta['is_test']))
-                : ((bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false) || ($row->funding_source === self::FUNDING_ADMIN_CREDIT));
-            if ($isNonCashOrVoid) {
+            $isVoidOrTest = $meta
+                ? (!empty($meta['is_void']) || !empty($meta['is_test']))
+                : ((bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false));
+            if ($isVoidOrTest) {
+                $totals['void_test_gross_p'] += $amtP;
+                $totals['void_test_platform_p'] += $pShareP;
+                continue;
+            }
+            $isNonCash = $meta
+                ? !empty($meta['is_non_cash'])
+                : ($row->funding_source === self::FUNDING_ADMIN_CREDIT);
+            $isUnclassified = $meta
+                ? (!empty($meta['is_unclassified']) || ($meta['funding_source'] ?? '') === self::FUNDING_UNKNOWN)
+                : ($row->funding_source === null || $row->funding_source === self::FUNDING_UNKNOWN);
+
+            if ($isNonCash) {
                 $totals['non_cash_gross_p'] += $amtP;
                 $totals['non_cash_platform_p'] += $pShareP;
+            } elseif ($isUnclassified) {
+                $totals['unclassified_gross_p'] += $amtP;
+                $totals['unclassified_platform_p'] += $pShareP;
             } else {
                 $totals['cash_gross_p'] += $amtP;
                 $totals['cash_platform_p'] += $pShareP;
@@ -750,12 +819,18 @@ class FinancialReconciliationService
             'totals' => [
                 'payable_earned' => round($totals['payable_earned_p'] / 100, 2),
                 'non_cash_unpayable_earnings' => round($totals['non_cash_unpayable_p'] / 100, 2),
+                'unclassified_teacher_earnings' => round($totals['unclassified_teacher_p'] / 100, 2),
+                'void_test_teacher_earnings' => round($totals['void_test_teacher_p'] / 100, 2),
                 'completed_payouts' => round($totals['completed_payouts_p'] / 100, 2),
                 'payable_pending_payouts' => round($totals['payable_pending_p'] / 100, 2),
                 'cash_platform_commission' => round($totals['cash_platform_p'] / 100, 2),
                 'non_cash_platform_commission' => round($totals['non_cash_platform_p'] / 100, 2),
+                'unclassified_platform_commission' => round($totals['unclassified_platform_p'] / 100, 2),
+                'void_test_platform_commission' => round($totals['void_test_platform_p'] / 100, 2),
                 'cash_gross_sales' => round($totals['cash_gross_p'] / 100, 2),
                 'non_cash_gross_sales' => round($totals['non_cash_gross_p'] / 100, 2),
+                'unclassified_gross_sales' => round($totals['unclassified_gross_p'] / 100, 2),
+                'void_test_gross_sales' => round($totals['void_test_gross_p'] / 100, 2),
             ],
         ];
     }

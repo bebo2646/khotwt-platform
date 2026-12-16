@@ -107,13 +107,14 @@ async function setupRoutes(page, state) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          wallet_balance: 150,
-          stats: { enrolled_courses_count: 1, completed_lessons_count: 2, average_exam_score: 90, total_watch_hours: 4.5 },
-          enrolled_courses: [
+          wallet_balance: '150.00',
+          overall_progress_percentage: 40,
+          stats: { enrolled_courses_count: 1, completed_lectures_count: 2, exams_solved_count: 1, average_score: 90 },
+          courses: [
             { id: 4, title: 'الكورس التأسيس في الرياضيات', subject: 'math', grade: 'second_secondary', cover_image: 'https://khotwt-platform-production.up.railway.app/storage/uploads/Y6NCWZk9FKRaRN8R6R9Qi87dsbK3jYMYT3CAYF0k.png', progress_percentage: 40, teacher: { name: 'مستر جمعه العيادي' } },
           ],
           last_watched: [
-            { course_id: 4, package_id: null, course_title: 'الكورس التأسيس في الرياضيات', course_cover: 'https://khotwt-platform-production.up.railway.app/storage/uploads/Y6NCWZk9FKRaRN8R6R9Qi87dsbK3jYMYT3CAYF0k.png', teacher_name: 'مستر جمعه العيادي', video_title: 'الدرس الأول', watched_seconds: 300, duration_seconds: 900, lesson_id: 10 },
+            { course_id: 4, package_id: null, course_title: 'الكورس التأسيس في الرياضيات', course_cover: 'https://khotwt-platform-production.up.railway.app/storage/uploads/Y6NCWZk9FKRaRN8R6R9Qi87dsbK3jYMYT3CAYF0k.png', teacher_name: 'مستر جمعه العيادي', video_id: 1, video_title: 'الدرس الأول', watched_seconds: 300, duration_seconds: 900, progress_percentage: 33, lesson_id: 10, purchase_type: 'course' },
           ],
           upcoming_exams: [],
           exam_history: [],
@@ -355,7 +356,9 @@ try {
   // Check 4 stage chips lay out evenly (2 rows of 2) AND spelling is "المرحلة الجامعية"
   const chipCheck = await stPage.evaluate(() => {
     const modal = document.querySelector('[class*="max-w-lg"]')
-    const chips = Array.from(modal.querySelectorAll('button')).filter((b) => (b.textContent || '').includes('المرحلة'))
+    const chips = modal
+      ? Array.from(modal.querySelectorAll('button')).filter((b) => (b.textContent || '').trim().startsWith('المرحلة'))
+      : []
     return chips.map((c) => ({ text: c.textContent.trim(), top: Math.round(c.getBoundingClientRect().top) }))
   })
   assert(chipCheck.length === 4, `Expected 4 stage chips, found ${chipCheck.length}`)
@@ -364,26 +367,44 @@ try {
   assert(rowCounts.every((cnt) => cnt === 2), `Expected even 2x2 grid for 4 stage chips, got row counts ${JSON.stringify(rowCounts)}`)
   await stPage.screenshot({ path: path.join(OUT_DIR, 'student-modal-1440.png') })
 
-  // Click empty Primary stage -> must show empty state and disable Save button
-  await stPage.getByRole('button', { name: 'المرحلة الابتدائية' }).click()
+  // 1a. Stage-only: Click empty Primary stage -> must show empty state and disable Save button
+  await stPage.getByRole('button', { name: 'المرحلة الابتدائية', exact: true }).click()
   await stPage.waitForTimeout(200)
   const saveDisabledOnPrimary = await stPage.getByRole('button', { name: 'حفظ المرحلة' }).isDisabled()
   assert(saveDisabledOnPrimary, 'Save button must be disabled when stage has 0 grades (Primary)')
 
-  // Click Preparatory stage -> previous Secondary grade cleared, Save still disabled until grade picked
-  await stPage.getByRole('button', { name: 'المرحلة الإعدادية' }).click()
+  // 1b. Stage-only: Click Preparatory stage -> previous Secondary grade cleared, Save still disabled until grade picked
+  await stPage.getByRole('button', { name: 'المرحلة الإعدادية', exact: true }).click()
   await stPage.waitForTimeout(200)
   const saveDisabledBeforeGrade = await stPage.getByRole('button', { name: 'حفظ المرحلة' }).isDisabled()
   assert(saveDisabledBeforeGrade, 'Save button must be disabled after switching stage until a grade of the NEW stage is picked')
+  assert(stState.stagePosts.length === 0, 'Stage-only click must NOT send POST before grade is selected')
 
-  // Select Preparatory grade 3 -> Save enables -> click Save
-  await stPage.getByRole('button', { name: 'الصف الثالث الإعدادي' }).click()
+  // 1c. Grade-only: Switch back to Secondary and change second_secondary -> third_secondary, persist after reload
+  await stPage.getByRole('button', { name: 'المرحلة الثانوية', exact: true }).click()
+  await stPage.waitForTimeout(200)
+  await stPage.getByRole('button', { name: 'الصف الثالث الثانوي', exact: true }).click()
+  await stPage.waitForTimeout(150)
+  await stPage.getByRole('button', { name: 'حفظ المرحلة' }).click()
+  await stPage.waitForTimeout(600)
+  assert(stState.stagePosts.length === 1 && stState.stagePosts[0].stage === 'secondary' && stState.stagePosts[0].grade === 'third_secondary', `Grade-only payload mismatch: ${JSON.stringify(stState.stagePosts[0])}`)
+  await stPage.reload({ waitUntil: 'networkidle' })
+  await stPage.waitForTimeout(500)
+  const pillAfterGradeOnly = await stPage.locator('button', { hasText: 'مرحلتك:' }).first().textContent()
+  assert(pillAfterGradeOnly?.includes('الثالث الثانوي'), `Grade-only change did not persist after reload: ${pillAfterGradeOnly}`)
+
+  // 1d. Both stage + grade: Open modal -> Preparatory -> third_preparatory -> Save -> persist after reload
+  await stPage.locator('button', { hasText: 'تغيير' }).first().click()
+  await stPage.waitForTimeout(250)
+  await stPage.getByRole('button', { name: 'المرحلة الإعدادية', exact: true }).click()
+  await stPage.waitForTimeout(200)
+  await stPage.getByRole('button', { name: 'الصف الثالث الإعدادي', exact: true }).click()
   await stPage.waitForTimeout(150)
   await stPage.getByRole('button', { name: 'حفظ المرحلة' }).click()
   await stPage.waitForTimeout(600)
 
-  assert(stState.stagePosts.length === 1, 'Expected 1 POST to /student/profile/stage')
-  assert(stState.stagePosts[0].stage === 'preparatory' && stState.stagePosts[0].grade === 'third_preparatory', `Payload must include stage + grade, got ${JSON.stringify(stState.stagePosts[0])}`)
+  assert(stState.stagePosts.length === 2, 'Expected 2 POSTs to /student/profile/stage')
+  assert(stState.stagePosts[1].stage === 'preparatory' && stState.stagePosts[1].grade === 'third_preparatory', `Payload must include stage + grade, got ${JSON.stringify(stState.stagePosts[1])}`)
 
   const pillTextAfterSave = await stPage.locator('button', { hasText: 'مرحلتك:' }).first().textContent()
   assert(pillTextAfterSave?.includes('الإعدادية') && pillTextAfterSave?.includes('الثالث الإعدادي'), `Pill did not update immediately: ${pillTextAfterSave}`)
@@ -394,7 +415,7 @@ try {
   await stPage.waitForTimeout(500)
   const pillTextAfterReload = await stPage.locator('button', { hasText: 'مرحلتك:' }).first().textContent()
   assert(pillTextAfterReload?.includes('الإعدادية'), `Stage did not persist after reload: ${pillTextAfterReload}`)
-  console.log('✓ Student Stage/Grade Modal E2E PASSED')
+  console.log('✓ Student Stage/Grade Modal E2E PASSED (stage-only, grade-only, and both + reload)')
   await stCtx.close()
 
   // =========================================================================

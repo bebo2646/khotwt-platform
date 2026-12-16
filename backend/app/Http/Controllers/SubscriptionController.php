@@ -2565,7 +2565,20 @@ class SubscriptionController extends Controller
                 $looksTest = (bool) ($pmt->is_test ?? false)
                     || str_contains(mb_strtolower($tName), 'تيست')
                     || str_contains(mb_strtolower($notes), 'تيست');
-                $isNonCash = (bool) ($pmt->is_non_cash ?? false) || $looksTest;
+                $explicitNonCash = (bool) ($pmt->is_non_cash ?? false);
+                $rawMethod = $pmt->payment_method ?? null;
+                // Legacy rows with null payment_method and no explicit classification are marked "unclassified" — NEVER silently counted as cash
+                $isUnclassified = !$looksTest && !$explicitNonCash && ($rawMethod === null || $rawMethod === '');
+                $isNonCash = $explicitNonCash || $looksTest;
+                $classificationStatus = $looksTest
+                    ? 'test'
+                    : ($isNonCash ? 'non_cash' : ($isUnclassified ? 'unclassified' : 'cash'));
+                $classificationLabel = match ($classificationStatus) {
+                    'test' => 'تجريبي',
+                    'non_cash' => 'تفعيل إداري (غير نقدي)',
+                    'unclassified' => 'غير مصنف (سجل قديم)',
+                    default => 'نقدي مؤكد',
+                };
 
                 return [
                     'id' => $pmt->id,
@@ -2575,9 +2588,12 @@ class SubscriptionController extends Controller
                     'billing_type' => $pmt->subscription?->plan?->billing_type ?? 'monthly',
                     'amount' => round((float) $pmt->amount, 2),
                     'payment_status' => $pmt->payment_status,
-                    'payment_method' => $pmt->payment_method ?? ($pmt->admin_id ? 'admin_activation' : 'manual_transfer'),
+                    'payment_method' => $rawMethod ?? ($pmt->admin_id ? 'admin_activation' : 'unclassified'),
                     'is_non_cash' => $isNonCash,
                     'is_test' => $looksTest,
+                    'is_unclassified' => $isUnclassified,
+                    'classification_status' => $classificationStatus,
+                    'classification_label' => $classificationLabel,
                     'receipt_reference' => $pmt->receipt_reference ?? null,
                     'admin_id' => $pmt->admin_id,
                     'admin_name' => $pmt->admin_name,
@@ -2586,14 +2602,12 @@ class SubscriptionController extends Controller
                 ];
             });
 
-        // SaaS KPIs strictly from money_ledger + teacher_subscriptions
-        $subTotal = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')->sum('amount_paid_piasters')) / 100, 2);
-        $subThisMonth = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
-        $subPrevMonth = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
+        // SaaS KPIs strictly from money_ledger + teacher_subscriptions (excluding void/test)
+        $subTotal = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment'))->sum('amount_paid_piasters')) / 100, 2);
+        $subThisMonth = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('amount_paid_piasters')) / 100, 2);
+        $subPrevMonth = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd]))->sum('amount_paid_piasters')) / 100, 2);
 
         // Growth is null when previous month is 0 (UI shows "—", never fake "100%+")
         $growthPercent = $subPrevMonth > 0
@@ -2619,14 +2633,16 @@ class SubscriptionController extends Controller
 
         $pendingInvoices = $invoices->where('raw_status', 'Pending');
         $overdueInvoices = $invoices->where('status', 'Overdue');
-        $cashSubRevenue = round($payments->where('payment_status', 'Paid')->where('is_non_cash', false)->where('is_test', false)->sum('amount'), 2);
-        $nonCashTestSubRevenue = round($payments->where('payment_status', 'Paid')->filter(fn ($p) => $p['is_non_cash'] || $p['is_test'])->sum('amount'), 2);
+        $cashSubRevenue = round($payments->where('payment_status', 'Paid')->where('classification_status', 'cash')->sum('amount'), 2);
+        $unclassifiedSubRevenue = round($payments->where('payment_status', 'Paid')->where('classification_status', 'unclassified')->sum('amount'), 2);
+        $nonCashTestSubRevenue = round($payments->where('payment_status', 'Paid')->filter(fn ($p) => in_array($p['classification_status'], ['non_cash', 'test'], true))->sum('amount'), 2);
 
         return response()->json([
             'summary' => [
                 'mrr' => TeacherSubscriptionBillingService::piastersToEgp($mrrPiasters),
                 'lifetime_revenue' => $subTotal,
                 'cash_revenue' => $cashSubRevenue,
+                'unclassified_revenue' => $unclassifiedSubRevenue,
                 'non_cash_or_test_revenue' => $nonCashTestSubRevenue,
                 'this_month_revenue' => $subThisMonth,
                 'prev_month_revenue' => $subPrevMonth,

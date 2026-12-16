@@ -20,6 +20,7 @@ interface SubSummary {
   mrr: number
   lifetime_revenue: number
   cash_revenue: number
+  unclassified_revenue?: number
   non_cash_or_test_revenue: number
   this_month_revenue: number
   prev_month_revenue: number
@@ -55,6 +56,9 @@ interface SubInvoiceRow {
   payment_method: string
   is_non_cash: boolean
   is_test: boolean
+  is_unclassified?: boolean
+  classification_status?: string
+  classification_label?: string
   receipt_reference: string | null
   confirmed_by_name: string | null
   paid_at: string | null
@@ -74,6 +78,9 @@ interface SubPaymentRow {
   payment_method: string
   is_non_cash: boolean
   is_test: boolean
+  is_unclassified?: boolean
+  classification_status?: string
+  classification_label?: string
   receipt_reference: string | null
   admin_name: string | null
   notes: string | null
@@ -254,6 +261,7 @@ export default function FinanceSubscriptions() {
             </div>
             <p className="text-[11px] text-[var(--text-secondary)]">
               نقدي: {formatCurrencyEGP(summary.cash_revenue)} • إداري/تجريبي: {formatCurrencyEGP(summary.non_cash_or_test_revenue)}
+              {(summary.unclassified_revenue ?? 0) > 0 && ` • غير مصنف: ${formatCurrencyEGP(summary.unclassified_revenue ?? 0)}`}
             </p>
           </div>
 
@@ -429,10 +437,12 @@ export default function FinanceSubscriptions() {
                     <td className="p-3.5">{p.plan_name}</td>
                     <td className="p-3.5 font-black text-indigo-400 tabular-money">{formatCurrencyEGP(p.amount)}</td>
                     <td className="p-3.5">
-                      {p.is_test ? (
+                      {p.is_test || p.classification_status === 'test' ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/25">تجريبي</span>
-                      ) : p.is_non_cash ? (
+                      ) : p.is_non_cash || p.classification_status === 'non_cash' ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/25">تفعيل إداري (غير نقدي)</span>
+                      ) : p.is_unclassified || p.classification_status === 'unclassified' ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-300 border border-slate-400/35">غير مصنف (سجل قديم)</span>
                       ) : (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">نقدي مؤكد</span>
                       )}

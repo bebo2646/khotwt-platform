@@ -52,24 +52,21 @@ class AdminController extends Controller
         $prevMonthStart = $cairoNow->copy()->subMonthNoOverflow()->startOfMonth()->utc();
         $prevMonthEnd = $cairoNow->copy()->subMonthNoOverflow()->endOfMonth()->utc();
 
-        $grossRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->where('amount_paid_piasters', '>', 0)->sum('amount_paid_piasters')) / 100, 2);
-        $refundedRevenue = round(abs((int) \App\Models\MoneyLedger::where('event_type', 'refund')->sum('amount_paid_piasters')) / 100, 2);
-        $netRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('amount_paid_piasters')) / 100, 2);
+        $grossRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->where('amount_paid_piasters', '>', 0))->sum('amount_paid_piasters')) / 100, 2);
+        $refundedRevenue = round(abs((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'refund'))->sum('amount_paid_piasters')) / 100, 2);
+        $netRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes))->sum('amount_paid_piasters')) / 100, 2);
 
-        $examRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'exam_sale')->sum('amount_paid_piasters')) / 100, 2);
-        $studentCodeRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'student_code_redemption')->sum('amount_paid_piasters')) / 100, 2);
-        $courseRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'course_sale')->sum('amount_paid_piasters')) / 100, 2);
+        $examRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'exam_sale'))->sum('amount_paid_piasters')) / 100, 2);
+        $studentCodeRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'student_code_redemption'))->sum('amount_paid_piasters')) / 100, 2);
+        $courseRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'course_sale'))->sum('amount_paid_piasters')) / 100, 2);
 
-        $grossMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+        $grossMonthlyRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
             ->where('amount_paid_piasters', '>', 0)
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
-        $refundedMonthlyRevenue = round(abs((int) \App\Models\MoneyLedger::where('event_type', 'refund')
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
-        $netMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('amount_paid_piasters')) / 100, 2);
+        $refundedMonthlyRevenue = round(abs((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'refund')
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('amount_paid_piasters')) / 100, 2);
+        $netMonthlyRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('amount_paid_piasters')) / 100, 2);
 
         // Funding source analysis (cash/code vs non-cash manual admin wallet credits vs free enrollments)
         $allContentLedger = \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
@@ -112,8 +109,8 @@ class AdminController extends Controller
                 ? "TO_CHAR(occurred_at, 'YYYY-MM') as month"
                 : "DATE_FORMAT(occurred_at, '%Y-%m') as month");
 
-        $monthlyChart = \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->where('amount_paid_piasters', '!=', 0)
+        $monthlyChart = \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->where('amount_paid_piasters', '!=', 0))
             ->select(
                 DB::raw('COALESCE(SUM(amount_paid), 0) as total'),
                 DB::raw($monthExpr)
@@ -122,17 +119,14 @@ class AdminController extends Controller
             ->orderBy('month', 'asc')
             ->get();
 
-        // Calculate Teacher Subscription Revenue Metrics from money_ledger (Africa/Cairo boundaries)
-        $subLifetimeRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')->sum('amount_paid_piasters')) / 100, 2);
-        $subCurrentMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
-        $subPreviousMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
-        $subTodayRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereBetween('occurred_at', [$todayStart, $todayEnd])
-            ->sum('amount_paid_piasters')) / 100, 2);
+        // Calculate Teacher Subscription Revenue Metrics from money_ledger (Africa/Cairo boundaries, excluding void/test)
+        $subLifetimeRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment'))->sum('amount_paid_piasters')) / 100, 2);
+        $subCurrentMonthRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('amount_paid_piasters')) / 100, 2);
+        $subPreviousMonthRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd]))->sum('amount_paid_piasters')) / 100, 2);
+        $subTodayRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$todayStart, $todayEnd]))->sum('amount_paid_piasters')) / 100, 2);
         $subPendingRevenue = round(((int) \App\Models\SubscriptionInvoice::where('status', 'Pending')->sum('due_amount_piasters')) / 100, 2);
         $subRefundedRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Refunded')->sum('amount');
 
@@ -143,21 +137,18 @@ class AdminController extends Controller
             $subGrowth = 100.0;
         }
 
-        // Platform Commission Calculations strictly from money_ledger (Africa/Cairo boundaries)
-        $commissionLifetime = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('platform_share_piasters')) / 100, 2);
-        $commissionCurrentMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
-            ->sum('platform_share_piasters')) / 100, 2);
-        $commissionPreviousMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
-            ->sum('platform_share_piasters')) / 100, 2);
-        $commissionToday = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereBetween('occurred_at', [$todayStart, $todayEnd])
-            ->sum('platform_share_piasters')) / 100, 2);
+        // Platform Commission Calculations strictly from money_ledger (Africa/Cairo boundaries, excluding void/test)
+        $commissionLifetime = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes))->sum('platform_share_piasters')) / 100, 2);
+        $commissionCurrentMonth = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd]))->sum('platform_share_piasters')) / 100, 2);
+        $commissionPreviousMonth = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd]))->sum('platform_share_piasters')) / 100, 2);
+        $commissionToday = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->whereBetween('occurred_at', [$todayStart, $todayEnd]))->sum('platform_share_piasters')) / 100, 2);
 
         // Teacher Earning Payouts Calculations strictly from money_ledger + funding breakdown
         $payoutBreakdown = (new \App\Services\FinancialReconciliationService())->computeTeacherPayableBreakdown();
-        $lifetimeTeacherRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('teacher_share_piasters')) / 100, 2);
+        $lifetimeTeacherRevenue = round(((int) \App\Services\MoneyLedgerService::excludeVoidOrTest(\App\Models\MoneyLedger::whereIn('event_type', $contentTypes))->sum('teacher_share_piasters')) / 100, 2);
         $paidPayouts = $payoutBreakdown['totals']['completed_payouts'];
         $pendingPayouts = $payoutBreakdown['totals']['payable_pending_payouts'];
         $nonCashTeacherEarnings = $payoutBreakdown['totals']['non_cash_unpayable_earnings'];
@@ -197,6 +188,8 @@ class AdminController extends Controller
             'funding_summary' => $fundingSummary,
             'cash_revenue' => $fundingSummary['cash_revenue'],
             'non_cash_admin_credit_revenue' => $fundingSummary['non_cash_admin_credit_revenue'],
+            'unclassified_revenue' => $fundingSummary['unclassified_revenue'] ?? 0.0,
+            'void_test_revenue' => $fundingSummary['void_test_revenue'] ?? 0.0,
             'paid_sales_count' => $fundingSummary['paid_sales_count'],
             'free_enrollments_count' => $fundingSummary['free_enrollments_count'],
 
@@ -780,8 +773,10 @@ class AdminController extends Controller
         $reportData = $this->reportService->getAdminSalesReport($range, $startDate, $endDate, $excludeNonCash);
         $rowFundingMap = $reportData['row_funding_map'] ?? [];
 
-        // Subscription revenue in the same period from money_ledger
-        $subQuery = \App\Models\MoneyLedger::where('event_type', 'subscription_payment');
+        // Subscription revenue in the same period from money_ledger (excluding void/test)
+        $subQuery = \App\Services\MoneyLedgerService::excludeVoidOrTest(
+            \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+        );
         \App\Services\MoneyLedgerService::applyPeriodFilter($subQuery, $range, $startDate, $endDate);
         $subscriptionRevenueTotal = round(((int) $subQuery->sum('amount_paid_piasters')) / 100, 2);
         $platformTotalIncome = round($reportData['platform_share_total'] + $subscriptionRevenueTotal, 2);
@@ -792,9 +787,11 @@ class AdminController extends Controller
             ->groupBy('teacher_id')
             ->pluck('total_paid', 'teacher_id');
 
-        // Lifetime teacher_share per teacher strictly from money_ledger (matches /admin/payouts & /admin/dashboard)
-        $lifetimeTeacherShares = \App\Models\MoneyLedger::whereNotNull('teacher_id')
-            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+        // Lifetime teacher_share per teacher strictly from money_ledger (excluding void/test)
+        $lifetimeTeacherShares = \App\Services\MoneyLedgerService::excludeVoidOrTest(
+            \App\Models\MoneyLedger::whereNotNull('teacher_id')
+                ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+        )
             ->selectRaw('teacher_id, SUM(teacher_share_piasters) as total_p')
             ->groupBy('teacher_id')
             ->pluck('total_p', 'teacher_id');
@@ -845,6 +842,7 @@ class AdminController extends Controller
             'sales' => $reportData['sales'],
             'free_enrollments' => $reportData['free_enrollments'],
             'paid_sales_count' => $reportData['paid_sales_count'],
+            'void_test_count' => $reportData['void_test_count'] ?? 0,
             'free_enrollments_count' => $reportData['free_enrollments_count'],
             'exclude_non_cash' => $excludeNonCash,
             'funding_summary' => $reportData['funding_summary'],

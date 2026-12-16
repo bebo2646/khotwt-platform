@@ -46,9 +46,12 @@ class ReportService
         $periodCashP = 0;
         $periodNonCashP = 0;
         $periodUnknownP = 0;
+        $periodVoidTestP = 0;
         $periodCashCount = 0;
         $periodNonCashCount = 0;
         $periodMixedCount = 0;
+        $periodUnknownCount = 0;
+        $periodVoidTestCount = 0;
 
         foreach ($allRows as $row) {
             $meta = $rowFundingMap[$row->id] ?? [
@@ -57,15 +60,31 @@ class ReportService
                     : FinancialReconciliationService::FUNDING_UNKNOWN,
                 'funding_label' => ((int) $row->amount_paid_piasters === 0)
                     ? 'تسجيل مجاني (0 ج.م)'
-                    : 'محفظة (مصدر غير محدد)',
+                    : 'غير مصنف (سجل قديم)',
                 'cash_piasters' => 0,
                 'non_cash_piasters' => 0,
+                'unknown_piasters' => (int) $row->amount_paid_piasters,
                 'is_non_cash' => false,
+                'is_unclassified' => ((int) $row->amount_paid_piasters !== 0),
                 'is_free' => ((int) $row->amount_paid_piasters === 0),
+                'is_void' => (bool) ($row->is_void ?? false),
+                'is_test' => (bool) ($row->is_test ?? false),
             ];
 
             if ($meta['is_free'] || (int) $row->amount_paid_piasters === 0) {
                 $freeRows->push([$row, $meta]);
+                continue;
+            }
+
+            $isVoidOrTest = !empty($meta['is_void']) || !empty($meta['is_test']) || (bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false);
+            if ($isVoidOrTest) {
+                $periodVoidTestP += (int) $row->amount_paid_piasters;
+                $periodVoidTestCount++;
+                // Voided/test rows stay visible & clearly labeled in the default report list,
+                // excluded from exclude_non_cash cash-only view and ALWAYS excluded from revenue/earnings totals.
+                if (!$excludeNonCash) {
+                    $paidRows->push([$row, $meta]);
+                }
                 continue;
             }
 
@@ -79,9 +98,11 @@ class ReportService
                 $periodNonCashCount++;
             } elseif ($meta['funding_source'] === FinancialReconciliationService::FUNDING_MIXED) {
                 $periodMixedCount++;
+            } elseif ($meta['funding_source'] === FinancialReconciliationService::FUNDING_UNKNOWN) {
+                $periodUnknownCount++;
             }
 
-            if ($excludeNonCash && $meta['is_non_cash']) {
+            if ($excludeNonCash && ($meta['is_non_cash'] || !empty($meta['is_unclassified']) || $meta['funding_source'] === FinancialReconciliationService::FUNDING_UNKNOWN)) {
                 continue;
             }
 
@@ -89,6 +110,9 @@ class ReportService
         }
 
         $formatRow = function (MoneyLedger $row, array $meta): array {
+            $isVoid = (bool) ($row->is_void ?? $meta['is_void'] ?? false);
+            $isTest = (bool) ($row->is_test ?? $meta['is_test'] ?? false);
+            $isUnclassified = (bool) ($meta['is_unclassified'] ?? ($meta['funding_source'] === FinancialReconciliationService::FUNDING_UNKNOWN));
             return [
                 'id' => $row->id,
                 'event_type' => $row->event_type,
@@ -104,6 +128,10 @@ class ReportService
                 'funding_source' => $meta['funding_source'],
                 'funding_label' => $meta['funding_label'],
                 'is_non_cash' => (bool) $meta['is_non_cash'],
+                'is_unclassified' => $isUnclassified,
+                'is_void' => $isVoid,
+                'is_test' => $isTest,
+                'void_reason' => $row->void_reason ?? null,
                 'is_free' => (bool) $meta['is_free'],
                 'cash_amount' => round(((int) ($meta['cash_piasters'] ?? 0)) / 100, 2),
                 'non_cash_amount' => round(((int) ($meta['non_cash_piasters'] ?? 0)) / 100, 2),
@@ -120,13 +148,18 @@ class ReportService
         $sales = $paidRows->map(fn ($pair) => $formatRow($pair[0], $pair[1]))->values();
         $freeEnrollments = $freeRows->map(fn ($pair) => $formatRow($pair[0], $pair[1]))->values();
 
-        // Compute totals strictly in integer piasters from the active (filtered) paid rows
+        // Compute totals strictly in integer piasters from active (non-void, non-test) rows
         $paidP = 0;
         $teacherP = 0;
         $platformP = 0;
+        $activePaidCount = 0;
         $monthlyBuckets = [];
 
         foreach ($paidRows as [$row, $meta]) {
+            if (!empty($meta['is_void']) || !empty($meta['is_test']) || (bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false)) {
+                continue;
+            }
+            $activePaidCount++;
             $paidP += (int) $row->amount_paid_piasters;
             $teacherP += (int) $row->teacher_share_piasters;
             $platformP += (int) $row->platform_share_piasters;
@@ -154,7 +187,8 @@ class ReportService
             'total_revenue' => $totalRevenue,
             'teacher_share_total' => $teacherShareTotal,
             'platform_share_total' => $platformShareTotal,
-            'paid_sales_count' => $sales->count(),
+            'paid_sales_count' => $activePaidCount,
+            'void_test_count' => $periodVoidTestCount,
             'free_enrollments_count' => $freeEnrollments->count(),
             'exclude_non_cash' => $excludeNonCash,
             'funding_summary' => [
@@ -162,11 +196,15 @@ class ReportService
                 'cash_revenue' => round($periodCashP / 100, 2),
                 'non_cash_admin_credit_revenue' => round($periodNonCashP / 100, 2),
                 'unknown_funding_revenue' => round($periodUnknownP / 100, 2),
-                'paid_sales_count' => $periodCashCount + $periodNonCashCount + $periodMixedCount + ($periodUnknownP > 0 ? 1 : 0),
+                'unclassified_revenue' => round($periodUnknownP / 100, 2),
+                'void_test_revenue' => round($periodVoidTestP / 100, 2),
+                'paid_sales_count' => $periodCashCount + $periodNonCashCount + $periodMixedCount + $periodUnknownCount,
                 'free_enrollments_count' => $freeEnrollments->count(),
                 'cash_sales_count' => $periodCashCount,
                 'non_cash_sales_count' => $periodNonCashCount,
                 'mixed_sales_count' => $periodMixedCount,
+                'unclassified_sales_count' => $periodUnknownCount,
+                'void_test_count' => $periodVoidTestCount,
             ],
             'row_funding_map' => $rowFundingMap,
         ];
@@ -219,7 +257,11 @@ class ReportService
                 continue;
             }
 
-            if ($excludeNonCash && isset($rowFunding[$row->id]) && !empty($rowFunding[$row->id]['is_non_cash'])) {
+            if ((bool) ($row->is_void ?? false) || (bool) ($row->is_test ?? false)) {
+                continue;
+            }
+
+            if ($excludeNonCash && isset($rowFunding[$row->id]) && (!empty($rowFunding[$row->id]['is_non_cash']) || !empty($rowFunding[$row->id]['is_unclassified']))) {
                 continue;
             }
 

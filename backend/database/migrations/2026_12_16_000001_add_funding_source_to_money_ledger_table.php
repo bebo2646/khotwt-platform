@@ -19,6 +19,10 @@ return new class extends Migration
     {
         if (Schema::hasTable('money_ledger') && Schema::hasColumn('money_ledger', 'funding_source')) {
             Schema::table('money_ledger', function (Blueprint $table) {
+                try {
+                    $table->dropIndex(['funding_source']);
+                } catch (\Throwable $e) {
+                }
                 $table->dropColumn('funding_source');
             });
         }

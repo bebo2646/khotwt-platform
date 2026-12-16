@@ -177,10 +177,14 @@ class StudentController extends Controller
                 $wallet->balance += $purchaseCode->amount;
                 $wallet->save();
 
-                WalletTransaction::create([
+                \App\Services\MoneyLedgerService::createWalletMovement([
                     'wallet_id' => $wallet->id,
                     'type' => 'recharge',
                     'amount' => $purchaseCode->amount,
+                    'balance_before' => $balanceBefore,
+                    'balance_after' => (float) $wallet->balance,
+                    'source_type' => 'code_redemption',
+                    'cash_status' => 'cash',
                     'description' => 'شحن المحفظة عن طريق كود: ' . $purchaseCode->code,
                     'reference_id' => $purchaseCode->id,
                 ]);

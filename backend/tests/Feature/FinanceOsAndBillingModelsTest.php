@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\AdminActivityLog;
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\FinancialAuditLog;
 use App\Models\MoneyLedger;
 use App\Models\PlatformSetting;
 use App\Models\SubscriptionInvoice;
+use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\TeacherPlanChangeHistory;
 use App\Models\TeacherResourceOverride;
@@ -20,6 +22,7 @@ use App\Services\RevenueSharingService;
 use App\Services\TeacherSubscriptionBillingService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class FinanceOsAndBillingModelsTest extends TestCase
@@ -327,5 +330,193 @@ class FinanceOsAndBillingModelsTest extends TestCase
             'reason' => 'لم يتم استلام التحويل',
         ])->assertStatus(200);
         $this->assertEquals('Cancelled', $invRes2['invoice']->fresh()->status);
+    }
+
+    public function test_void_ledger_endpoint_excludes_row_from_payable_platform_and_real_revenue_keeps_visible_and_handles_double_void_and_missing_migration()
+    {
+        $admin = $this->createSuperAdmin();
+        $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active']);
+        $student1 = User::factory()->create(['role' => 'student']);
+        $student2 = User::factory()->create(['role' => 'student']);
+
+        $planB = $this->createPlan([
+            'billing_type' => 'revenue_sharing',
+            'commission_percentage' => 30.00,
+            'price' => 0,
+        ]);
+        TeacherSubscription::create([
+            'teacher_id' => $teacher->id,
+            'plan_id' => $planB->id,
+            'status' => 'Active',
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->addDays(29)->toDateString(),
+        ]);
+
+        $course = Course::create([
+            'teacher_id' => $teacher->id,
+            'title' => 'Chemistry 3rd',
+            'price' => 300.00,
+            'is_published' => true,
+            'subject' => 'chemistry',
+            'grade' => 'third_secondary',
+        ]);
+
+        // Sale 1 (kept): 300 EGP cash -> 210 teacher / 90 platform
+        RevenueSharingService::handlePurchase($student1->id, $teacher->id, 300.00, $course->id, null, null, null, 'code');
+        // Sale 2 (will be voided): 200 EGP cash -> 140 teacher / 60 platform
+        RevenueSharingService::handlePurchase($student2->id, $teacher->id, 200.00, $course->id, null, null, null, 'code');
+
+        $ledgers = MoneyLedger::orderBy('id')->get();
+        $this->assertCount(2, $ledgers);
+        $sale1 = $ledgers[0];
+        $sale2 = $ledgers[1];
+
+        // Void Sale 2 via POST /api/admin/finance/ledger/{id}/void
+        $this->actingAs($admin)->postJson("/api/admin/finance/ledger/{$sale2->id}/void", [
+            'is_void' => true,
+            'is_test' => true,
+            'void_reason' => 'معاملة تجريبية مكررة',
+        ])->assertStatus(200);
+
+        $auditCountAfterFirstVoid = FinancialAuditLog::count();
+
+        // 1. Excluded from payable teacher balances (/api/admin/payouts & /api/admin/dashboard)
+        $payouts = $this->actingAs($admin)->getJson('/api/admin/payouts')->assertStatus(200)->json();
+        $teacherPayoutRow = collect($payouts['balances'])->firstWhere('id', $teacher->id);
+        $this->assertEquals(210.00, (float) $teacherPayoutRow['pending_payout']);
+
+        // 2. Excluded from platform earnings & dashboard revenue totals
+        $dash = $this->actingAs($admin)->getJson('/api/admin/dashboard')->assertStatus(200)->json();
+        $this->assertEquals(300.00, (float) $dash['net_revenue']);
+        $this->assertEquals(90.00, (float) $dash['platform_commission_lifetime']);
+        $this->assertEquals(90.00, (float) $dash['platform_total_income']);
+        $this->assertEquals(210.00, (float) $dash['pending_teacher_payouts']);
+        $this->assertEquals(200.00, (float) $dash['void_test_revenue']);
+
+        // 3. Excluded from "real" revenue & report totals, yet STAYS VISIBLE and LABELED in default reports
+        $rep = $this->actingAs($admin)->getJson('/api/admin/reports?range=all')->assertStatus(200)->json('data');
+        $this->assertEquals(300.00, (float) $rep['total_revenue']);
+        $this->assertEquals(210.00, (float) $rep['teacher_share_total']);
+        $this->assertEquals(90.00, (float) $rep['platform_share_total']);
+        $this->assertEquals(300.00, (float) $rep['funding_summary']['cash_revenue']);
+        $this->assertEquals(200.00, (float) $rep['funding_summary']['void_test_revenue']);
+        $this->assertEquals(1, (int) $rep['paid_sales_count']);
+        $this->assertEquals(1, (int) $rep['void_test_count']);
+
+        $voidedInReport = collect($rep['sales'])->firstWhere('id', $sale2->id);
+        $this->assertNotNull($voidedInReport, 'Voided row must stay visible in default reports for audit trail');
+        $this->assertTrue((bool) $voidedInReport['is_void']);
+        $this->assertTrue((bool) $voidedInReport['is_test']);
+        $this->assertEquals('معاملة تجريبية مكررة', $voidedInReport['void_reason']);
+        $this->assertStringContainsString('ملغى', $voidedInReport['funding_label']);
+
+        // In cash-only mode (exclude_non_cash=1), only Sale 1 appears
+        $repCash = $this->actingAs($admin)->getJson('/api/admin/reports?range=all&exclude_non_cash=1')->assertStatus(200)->json('data');
+        $this->assertCount(1, $repCash['sales']);
+        $this->assertEquals(300.00, (float) $repCash['total_revenue']);
+
+        // 4. Double-void is cleanly rejected with 409 without overwriting original reason or duplicating audit logs
+        $doubleRes = $this->actingAs($admin)->postJson("/api/admin/finance/ledger/{$sale2->id}/void", [
+            'is_void' => true,
+            'void_reason' => 'سبب جديد غير مرغوب',
+        ])->assertStatus(409)->json();
+
+        $this->assertTrue((bool) $doubleRes['already_voided']);
+        $this->assertEquals('معاملة تجريبية مكررة', $sale2->fresh()->void_reason);
+        $this->assertEquals($auditCountAfterFirstVoid, FinancialAuditLog::count());
+
+        // 5. Missing-migration case returns 422 gracefully when is_void/is_test columns do not exist
+        Schema::table('money_ledger', function ($table) {
+            try { $table->dropIndex(['is_test']); } catch (\Throwable $e) {}
+            try { $table->dropIndex(['is_void']); } catch (\Throwable $e) {}
+            $table->dropColumn(['is_test', 'is_void', 'void_reason', 'voided_by', 'voided_at']);
+        });
+        MoneyLedgerService::resetSchemaCache();
+
+        $missingMigRes = $this->actingAs($admin)->postJson("/api/admin/finance/ledger/{$sale1->id}/void", [
+            'is_void' => true,
+            'void_reason' => 'اختبار قبل الترحيل',
+        ])->assertStatus(422)->json();
+        $this->assertStringContainsString('php artisan migrate', $missingMigRes['message']);
+    }
+
+    public function test_legacy_null_classification_rows_are_labeled_unclassified_and_never_silently_counted_as_cash()
+    {
+        $admin = $this->createSuperAdmin();
+        $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active']);
+        $student = User::factory()->create(['role' => 'student', 'status' => 'active']);
+        $plan = $this->createPlan(['price' => 300, 'billing_type' => 'monthly']);
+        $sub = TeacherSubscription::create([
+            'teacher_id' => $teacher->id,
+            'plan_id' => $plan->id,
+            'status' => 'Active',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(30)->toDateString(),
+        ]);
+
+        // 1. Legacy WalletTransaction with NULL cash_status and NULL source_type
+        $wallet = Wallet::create(['student_id' => $student->id, 'balance' => 120.00]);
+        WalletTransaction::create([
+            'wallet_id' => $wallet->id,
+            'type' => 'recharge',
+            'amount' => 120.00,
+            'description' => 'شحن قديم قبل نظام التصنيف',
+            'cash_status' => null,
+            'source_type' => null,
+        ]);
+
+        // 2. Legacy MoneyLedger wallet purchase with NULL funding_source and no credit trail
+        MoneyLedgerService::recordEvent([
+            'event_type' => 'course_sale',
+            'amount_paid_piasters' => 10000,
+            'teacher_share_piasters' => 10000,
+            'platform_share_piasters' => 0,
+            'teacher_id' => $teacher->id,
+            'student_id' => $student->id,
+            'payment_method' => 'wallet',
+            'funding_source' => null,
+            'idempotency_key' => 'legacy-unclassified-sale',
+            'occurred_at' => now()->subDays(5),
+        ]);
+
+        // 3. Legacy SubscriptionPayment with NULL payment_method and default is_non_cash=false
+        SubscriptionPayment::create([
+            'teacher_subscription_id' => $sub->id,
+            'amount' => 300.00,
+            'payment_status' => 'Paid',
+            'payment_date' => now()->subDays(2),
+            'admin_id' => $admin->id,
+            'admin_name' => $admin->name,
+            'notes' => 'تفعيل قديم قبل التصنيف',
+            'payment_method' => null,
+            'is_non_cash' => false,
+            'is_test' => false,
+        ]);
+
+        // Verify Balance Movements labels NULL wallet tx as 'unclassified', NEVER 'cash'
+        $bm = $this->actingAs($admin)->getJson('/api/admin/finance/balance-movements')->assertStatus(200)->json();
+        $wtxRow = collect($bm['movements'])->firstWhere('record_kind', 'wallet_transaction');
+        $this->assertEquals('unclassified', $wtxRow['cash_status']);
+        $this->assertStringContainsString('غير مصنف', $wtxRow['cash_status_label']);
+        $this->assertEquals(0.00, (float) $bm['summary']['cash_volume']);
+        $this->assertGreaterThanOrEqual(120.00, (float) $bm['summary']['unclassified_volume']);
+
+        // Verify Student Statement splits unclassified balance separately from real_cash_balance
+        $stmt = $this->actingAs($admin)->getJson("/api/admin/finance/users/{$student->id}/statement")->assertStatus(200)->json();
+        $this->assertEquals(0.00, (float) $stmt['balance_split']['real_cash_balance']);
+        $this->assertEquals(120.00, (float) $stmt['balance_split']['unclassified_balance']);
+
+        // Verify Admin Reports labels legacy sale as unclassified, NEVER cash_revenue
+        $rep = $this->actingAs($admin)->getJson('/api/admin/reports?range=all')->assertStatus(200)->json('data');
+        $this->assertEquals(0.00, (float) $rep['funding_summary']['cash_revenue']);
+        $this->assertEquals(100.00, (float) $rep['funding_summary']['unclassified_revenue']);
+        $this->assertTrue((bool) $rep['sales'][0]['is_unclassified']);
+        $this->assertStringContainsString('غير مصنف', $rep['sales'][0]['funding_label']);
+
+        // Verify Subscription Invoices/Payments endpoint marks NULL payment_method as unclassified, NEVER cash_revenue
+        $subs = $this->actingAs($admin)->getJson('/api/admin/subscriptions/invoices')->assertStatus(200)->json();
+        $this->assertEquals(0.00, (float) $subs['summary']['cash_revenue']);
+        $this->assertEquals(300.00, (float) $subs['summary']['unclassified_revenue']);
+        $this->assertEquals('unclassified', $subs['payments'][0]['classification_status']);
     }
 }

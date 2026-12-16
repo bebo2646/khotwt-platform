@@ -166,5 +166,105 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('teacher_plan_change_histories');
+
+        if (Schema::hasTable('platform_settings')) {
+            Schema::table('platform_settings', function (Blueprint $table) {
+                $cols = array_values(array_filter(
+                    ['auto_approve_plan_changes', 'large_wallet_adjustment_threshold'],
+                    fn ($c) => Schema::hasColumn('platform_settings', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
+
+        if (Schema::hasTable('subscription_payments')) {
+            Schema::table('subscription_payments', function (Blueprint $table) {
+                if (Schema::hasColumn('subscription_payments', 'is_non_cash')) {
+                    try { $table->dropIndex(['is_non_cash']); } catch (\Throwable $e) {}
+                }
+                if (Schema::hasColumn('subscription_payments', 'is_test')) {
+                    try { $table->dropIndex(['is_test']); } catch (\Throwable $e) {}
+                }
+                $cols = array_values(array_filter(
+                    ['payment_method', 'is_non_cash', 'is_test', 'receipt_reference'],
+                    fn ($c) => Schema::hasColumn('subscription_payments', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
+
+        if (Schema::hasTable('subscription_invoices')) {
+            Schema::table('subscription_invoices', function (Blueprint $table) {
+                if (Schema::hasColumn('subscription_invoices', 'is_non_cash')) {
+                    try { $table->dropIndex(['is_non_cash']); } catch (\Throwable $e) {}
+                }
+                if (Schema::hasColumn('subscription_invoices', 'is_test')) {
+                    try { $table->dropIndex(['is_test']); } catch (\Throwable $e) {}
+                }
+                $cols = array_values(array_filter(
+                    ['payment_method', 'is_non_cash', 'is_test', 'receipt_reference', 'confirmed_by_name', 'rejected_reason'],
+                    fn ($c) => Schema::hasColumn('subscription_invoices', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
+
+        if (Schema::hasTable('teacher_resource_overrides')) {
+            Schema::table('teacher_resource_overrides', function (Blueprint $table) {
+                $cols = array_values(array_filter(
+                    ['commission_percentage', 'max_courses_override'],
+                    fn ($c) => Schema::hasColumn('teacher_resource_overrides', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
+
+        if (Schema::hasTable('courses') && Schema::hasColumn('courses', 'deleted_at')) {
+            Schema::table('courses', function (Blueprint $table) {
+                $table->dropSoftDeletes();
+            });
+        }
+
+        if (Schema::hasTable('wallet_transactions')) {
+            Schema::table('wallet_transactions', function (Blueprint $table) {
+                foreach (['source_type', 'cash_status', 'admin_id'] as $idxCol) {
+                    if (Schema::hasColumn('wallet_transactions', $idxCol)) {
+                        try { $table->dropIndex([$idxCol]); } catch (\Throwable $e) {}
+                    }
+                }
+                $cols = array_values(array_filter(
+                    ['balance_before', 'balance_after', 'source_type', 'cash_status', 'category', 'reason', 'receipt_reference', 'admin_id', 'admin_name', 'related_transaction_id'],
+                    fn ($c) => Schema::hasColumn('wallet_transactions', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
+
+        if (Schema::hasTable('money_ledger')) {
+            Schema::table('money_ledger', function (Blueprint $table) {
+                foreach (['is_test', 'is_void'] as $idxCol) {
+                    if (Schema::hasColumn('money_ledger', $idxCol)) {
+                        try { $table->dropIndex([$idxCol]); } catch (\Throwable $e) {}
+                    }
+                }
+                $cols = array_values(array_filter(
+                    ['is_test', 'is_void', 'void_reason', 'voided_by', 'voided_at'],
+                    fn ($c) => Schema::hasColumn('money_ledger', $c)
+                ));
+                if (!empty($cols)) {
+                    $table->dropColumn($cols);
+                }
+            });
+        }
     }
 };

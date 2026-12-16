@@ -228,6 +228,19 @@ class MoneyLedgerService
     }
 
     /**
+     * Exclude explicitly voided or test-flagged ledger rows from revenue/earnings totals
+     * (safe before migration 2026_12_16_000002 via hasVoidColumns() guard).
+     */
+    public static function excludeVoidOrTest(Builder $query, string $table = 'money_ledger'): Builder
+    {
+        if (self::hasVoidColumns()) {
+            $query->where("{$table}.is_void", false)
+                ->where("{$table}.is_test", false);
+        }
+        return $query;
+    }
+
+    /**
      * Create an immutable WalletTransaction with balance_before/after and source/cash metadata when columns exist.
      */
     public static function createWalletMovement(array $data): WalletTransaction

@@ -78,6 +78,7 @@ class BalanceMovementsController extends Controller
         $cashTotal = 0.0;
         $nonCashTotal = 0.0;
         $testTotal = 0.0;
+        $unclassifiedTotal = 0.0;
         foreach ($movements as $m) {
             if ($m['direction'] === '+') {
                 $totalIn += $m['amount'];
@@ -88,6 +89,8 @@ class BalanceMovementsController extends Controller
                 $cashTotal += $m['amount'];
             } elseif ($m['cash_status'] === 'test') {
                 $testTotal += $m['amount'];
+            } elseif ($m['cash_status'] === 'unclassified') {
+                $unclassifiedTotal += $m['amount'];
             } else {
                 $nonCashTotal += $m['amount'];
             }
@@ -117,6 +120,7 @@ class BalanceMovementsController extends Controller
                 'cash_volume' => round($cashTotal, 2),
                 'non_cash_volume' => round($nonCashTotal, 2),
                 'test_volume' => round($testTotal, 2),
+                'unclassified_volume' => round($unclassifiedTotal, 2),
                 'wallets_checked' => $walletChecks['total_wallets'],
                 'wallets_mismatched' => $walletChecks['mismatch_count'],
                 'large_adjustment_threshold' => $threshold,
@@ -196,6 +200,7 @@ class BalanceMovementsController extends Controller
         $walletCheck = null;
         $realBalance = 0.0;
         $adminCreditedBalance = 0.0;
+        $unclassifiedBalance = 0.0;
         $storedBalance = 0.0;
 
         if ($user->role === 'student') {
@@ -207,21 +212,22 @@ class BalanceMovementsController extends Controller
                 $calcBalance = 0.0;
                 $cashCredits = 0.0;
                 $adminCredits = 0.0;
+                $unclassifiedCredits = 0.0;
                 $totalSpent = 0.0;
 
                 foreach ($txs as $tx) {
                     $amt = round((float) $tx->amount, 2);
                     if (in_array($tx->type, ['recharge', 'refund'], true)) {
                         $calcBalance += $amt;
-                        $desc = (string) ($tx->description ?? '');
-                        $isAdmin = ($tx->source_type === 'admin_credit')
-                            || str_contains($desc, 'بواسطة المسؤول')
-                            || str_contains($desc, 'إضافة رصيد إداري')
-                            || ($tx->reference_id === null && !str_contains($desc, 'كود'));
-                        if ($isAdmin && ($tx->cash_status ?? 'non_cash') !== 'cash') {
-                            $adminCredits += $amt;
-                        } else {
+                        $storedStatus = $tx->cash_status ?? null;
+                        // Legacy rows with NULL cash_status MUST be counted as "unclassified", NEVER silently as cash!
+                        if ($storedStatus === null || $storedStatus === '' || $storedStatus === 'unclassified') {
+                            $unclassifiedCredits += $amt;
+                        } elseif ($storedStatus === 'cash') {
                             $cashCredits += $amt;
+                        } else {
+                            // 'non_cash' or 'test'
+                            $adminCredits += $amt;
                         }
                     } else {
                         $calcBalance -= $amt;
@@ -229,16 +235,27 @@ class BalanceMovementsController extends Controller
                     }
                 }
                 $calcBalance = max(0.0, round($calcBalance, 2));
-                // Estimate remaining balance composition (FIFO spending consumes oldest credits first)
-                $remainingCash = max(0.0, round($cashCredits - min($totalSpent, $cashCredits), 2));
-                $spentFromAdmin = max(0.0, $totalSpent - $cashCredits);
+                // Estimate remaining balance composition (FIFO spending consumes cash -> unclassified -> admin_credit)
+                $remainingSpent = $totalSpent;
+                $spentFromCash = min($remainingSpent, $cashCredits);
+                $remainingCash = max(0.0, round($cashCredits - $spentFromCash, 2));
+                $remainingSpent = max(0.0, round($remainingSpent - $spentFromCash, 2));
+
+                $spentFromUnclassified = min($remainingSpent, $unclassifiedCredits);
+                $remainingUnclassified = max(0.0, round($unclassifiedCredits - $spentFromUnclassified, 2));
+                $remainingSpent = max(0.0, round($remainingSpent - $spentFromUnclassified, 2));
+
+                $spentFromAdmin = min($remainingSpent, $adminCredits);
                 $remainingAdmin = max(0.0, round($adminCredits - $spentFromAdmin, 2));
 
                 $realBalance = min($storedBalance, $remainingCash);
-                $adminCreditedBalance = max(0.0, round($storedBalance - $realBalance, 2));
-                if ($remainingAdmin > 0 && $adminCreditedBalance == 0.0 && $storedBalance > 0) {
-                    $adminCreditedBalance = min($storedBalance, $remainingAdmin);
-                    $realBalance = max(0.0, round($storedBalance - $adminCreditedBalance, 2));
+                $left = max(0.0, round($storedBalance - $realBalance, 2));
+                $unclassifiedBalance = min($left, $remainingUnclassified);
+                $left = max(0.0, round($left - $unclassifiedBalance, 2));
+                $adminCreditedBalance = min($left, $remainingAdmin);
+                if ($left > $adminCreditedBalance) {
+                    // Any remaining unattributed residual stays unclassified, never silently cash
+                    $unclassifiedBalance = round($unclassifiedBalance + ($left - $adminCreditedBalance), 2);
                 }
 
                 $walletCheck = [
@@ -253,7 +270,8 @@ class BalanceMovementsController extends Controller
             $tRow = $breakdown['teachers'][$user->id] ?? null;
             $realBalance = $tRow ? $tRow['payable_balance'] : 0.0;
             $adminCreditedBalance = $tRow ? $tRow['non_cash_unpayable_earnings'] : 0.0;
-            $storedBalance = round($realBalance + $adminCreditedBalance, 2);
+            $unclassifiedBalance = $tRow ? ($tRow['unclassified_earnings'] ?? 0.0) : 0.0;
+            $storedBalance = round($realBalance + $adminCreditedBalance + $unclassifiedBalance, 2);
             $walletCheck = [
                 'stored_balance' => $storedBalance,
                 'computed_balance' => $storedBalance,
@@ -273,6 +291,7 @@ class BalanceMovementsController extends Controller
                 'total_balance' => $storedBalance,
                 'real_cash_balance' => $realBalance,
                 'admin_credited_non_cash_balance' => $adminCreditedBalance,
+                'unclassified_balance' => $unclassifiedBalance,
             ],
             'balance_check' => $walletCheck,
             'movements' => array_values($movements),
@@ -301,12 +320,23 @@ class BalanceMovementsController extends Controller
 
         $row = MoneyLedger::findOrFail($ledgerId);
         $oldState = ['is_void' => (bool) $row->is_void, 'is_test' => (bool) $row->is_test];
+        $targetVoid = (bool) $validated['is_void'];
+        $targetTest = array_key_exists('is_test', $validated) ? (bool) $validated['is_test'] : $targetVoid;
 
-        $row->is_void = (bool) $validated['is_void'];
-        $row->is_test = array_key_exists('is_test', $validated) ? (bool) $validated['is_test'] : (bool) $validated['is_void'];
+        // Guard against duplicate voiding: preserve original void_reason/voided_at and do not create duplicate audit logs
+        if ($targetVoid && $oldState['is_void']) {
+            return response()->json([
+                'message' => 'هذا السجل معلم بالفعل كملغى/تجريبي ولا يمكن تكرار الإلغاء.',
+                'already_voided' => true,
+                'ledger_row' => $row,
+            ], 409);
+        }
+
+        $row->is_void = $targetVoid;
+        $row->is_test = $targetTest;
         $row->void_reason = trim($validated['void_reason']);
         $row->voided_by = $request->user()->id;
-        $row->voided_at = Carbon::now();
+        $row->voided_at = $targetVoid ? Carbon::now() : null;
         $row->save();
 
         FinancialAuditLog::create([
@@ -433,16 +463,8 @@ class BalanceMovementsController extends Controller
                     }
                 }
 
-                $cashStatus = $tx->cash_status;
-                if (!$cashStatus) {
-                    if ($sourceType === 'code_redemption') {
-                        $cashStatus = 'cash';
-                    } elseif (in_array($sourceType, ['admin_credit', 'admin_debit'], true)) {
-                        $cashStatus = 'non_cash';
-                    } else {
-                        $cashStatus = 'cash';
-                    }
-                }
+                // Legacy rows with NULL cash_status MUST be visibly labeled "unclassified" — NEVER silently treated as cash!
+                $cashStatus = $tx->cash_status ?: 'unclassified';
 
                 // Mask code if code redemption
                 $refLabel = null;
@@ -511,9 +533,10 @@ class BalanceMovementsController extends Controller
 
                 if ($row->event_type === 'subscription_payment') {
                     $amt = round((float) $row->amount_paid, 2);
-                    $isTest = (bool) ($row->is_test ?? false);
+                    $isTest = (bool) ($row->is_test ?? false) || (bool) ($row->is_void ?? false);
                     $isNonCash = ($row->funding_source === 'admin_credit') || ($row->payment_method === 'admin_activation');
-                    $cs = $isTest ? 'test' : ($isNonCash ? 'non_cash' : 'cash');
+                    $isUnclassified = !$isTest && !$isNonCash && empty($row->funding_source) && (empty($row->payment_method) || $row->payment_method === 'subscription');
+                    $cs = $isTest ? 'test' : ($isNonCash ? 'non_cash' : ($isUnclassified ? 'unclassified' : 'cash'));
 
                     $movements[] = [
                         'id' => 'ml-' . $row->id,
@@ -553,7 +576,11 @@ class BalanceMovementsController extends Controller
                 $meta = $fundingMap[$row->id] ?? null;
                 $cs = ($meta && (!empty($meta['is_test']) || !empty($meta['is_void'])))
                     ? 'test'
-                    : (($meta && !empty($meta['is_non_cash'])) ? 'non_cash' : 'cash');
+                    : (($meta && !empty($meta['is_non_cash']))
+                        ? 'non_cash'
+                        : (($meta && (!empty($meta['is_unclassified']) || ($meta['funding_source'] ?? '') === FinancialReconciliationService::FUNDING_UNKNOWN))
+                            ? 'unclassified'
+                            : 'cash'));
 
                 $prev = $teacherRunning[$tid] ?? 0.0;
                 $after = round($prev + $share, 2);
@@ -686,6 +713,7 @@ class BalanceMovementsController extends Controller
         return match ($status) {
             'cash' => 'نقدي',
             'test' => 'تجريبي',
+            'unclassified' => 'غير مصنف (سجل قديم)',
             default => 'غير نقدي (إداري)',
         };
     }

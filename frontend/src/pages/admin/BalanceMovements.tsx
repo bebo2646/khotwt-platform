@@ -46,6 +46,7 @@ interface SummaryData {
   cash_volume: number
   non_cash_volume: number
   test_volume: number
+  unclassified_volume?: number
   wallets_checked: number
   wallets_mismatched: number
   large_adjustment_threshold: number
@@ -57,6 +58,7 @@ interface UserStatementData {
     total_balance: number
     real_cash_balance: number
     admin_credited_non_cash_balance: number
+    unclassified_balance?: number
   }
   balance_check: {
     stored_balance: number
@@ -70,6 +72,7 @@ interface UserStatementData {
 function cashBadgeCls(status: string): string {
   if (status === 'cash') return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
   if (status === 'test') return 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+  if (status === 'unclassified') return 'bg-slate-500/15 text-slate-300 border-slate-400/35'
   return 'bg-amber-500/10 text-amber-400 border-amber-500/25'
 }
 
@@ -336,6 +339,7 @@ export default function BalanceMovements() {
           <option value="">الحالة النقدية</option>
           <option value="cash">نقدي</option>
           <option value="non_cash">غير نقدي (إداري)</option>
+          <option value="unclassified">غير مصنف (سجل قديم)</option>
           <option value="test">تجريبي</option>
         </select>
         <input type="date" value={fromDate} onChange={(e) => { setPage(1); setFromDate(e.target.value) }} className="bg-slate-900/50 border border-[var(--border-color)] rounded-xl px-3 py-2" aria-label="من تاريخ" />
@@ -458,7 +462,7 @@ export default function BalanceMovements() {
               <div className="py-12 text-center text-xs text-[var(--text-secondary)]">جاري تحميل كشف الحساب...</div>
             ) : (
               <>
-                <div className="grid grid-cols-3 gap-3 text-xs">
+                <div className={`grid gap-3 text-xs ${(statement.balance_split.unclassified_balance ?? 0) > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
                   <div className="p-3.5 rounded-xl bg-slate-900/50 border border-[var(--border-color)]">
                     <span className="text-[10px] text-[var(--text-secondary)] block">إجمالي الرصيد</span>
                     <span className="text-base font-black tabular-money">{formatCurrencyEGP(statement.balance_split.total_balance)}</span>
@@ -471,6 +475,12 @@ export default function BalanceMovements() {
                     <span className="text-[10px] text-amber-400 block">رصيد إداري (غير نقدي)</span>
                     <span className="text-base font-black text-amber-400 tabular-money">{formatCurrencyEGP(statement.balance_split.admin_credited_non_cash_balance)}</span>
                   </div>
+                  {(statement.balance_split.unclassified_balance ?? 0) > 0 && (
+                    <div className="p-3.5 rounded-xl bg-slate-500/10 border border-slate-400/35">
+                      <span className="text-[10px] text-slate-300 block">غير مصنف (سجل قديم)</span>
+                      <span className="text-base font-black text-slate-200 tabular-money">{formatCurrencyEGP(statement.balance_split.unclassified_balance ?? 0)}</span>
+                    </div>
+                  )}
                 </div>
                 {statement.balance_check && (
                   <div className={`p-3 rounded-xl border text-xs flex items-center justify-between ${statement.balance_check.matches ? 'bg-emerald-500/5 border-emerald-500/25 text-emerald-400' : 'bg-rose-500/5 border-rose-500/25 text-rose-400'}`}>
