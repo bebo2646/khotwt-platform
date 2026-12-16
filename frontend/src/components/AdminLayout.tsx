@@ -275,6 +275,18 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
       label: 'العمليات المالية',
       items: [
         {
+          label: 'اشتراكات المعلمين (SaaS)',
+          path: '/admin/finance/subscriptions',
+          icon: <Layers className="w-5 h-5 shrink-0" />,
+          visible: hasPerm('reports.view')
+        },
+        {
+          label: 'حركات الأرصدة',
+          path: '/admin/finance/balance-movements',
+          icon: <Wallet className="w-5 h-5 shrink-0" />,
+          visible: hasPerm('reports.view')
+        },
+        {
           label: 'طلبات الاشتراكات',
           path: '/admin/subscriptions/requests',
           icon: <ClipboardList className="w-5 h-5 shrink-0" />,

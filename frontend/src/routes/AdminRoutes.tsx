@@ -27,6 +27,8 @@ const TeacherRequests = React.lazy(() => import('../pages/admin/TeacherRequests'
 const PlatformSettings = React.lazy(() => import('../pages/admin/PlatformSettings'))
 const AdminTaxonomyManagement = React.lazy(() => import('../pages/admin/TaxonomyManagement'))
 const AdminSecurityMonitoring = React.lazy(() => import('../pages/admin/SecurityMonitoring'))
+const AdminFinanceSubscriptions = React.lazy(() => import('../pages/admin/FinanceSubscriptions'))
+const AdminBalanceMovements = React.lazy(() => import('../pages/admin/BalanceMovements'))
 
 export default function AdminRoutes() {
   return (
@@ -180,6 +182,22 @@ export default function AdminRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin']} requiredPermission="reports.view">
             <AdminLayout><ReportsPage /></AdminLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="finance/subscriptions"
+        element={
+          <ProtectedRoute allowedRoles={['admin']} requiredPermission="reports.view">
+            <AdminLayout><AdminFinanceSubscriptions /></AdminLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="finance/balance-movements"
+        element={
+          <ProtectedRoute allowedRoles={['admin']} requiredPermission="reports.view">
+            <AdminLayout><AdminBalanceMovements /></AdminLayout>
           </ProtectedRoute>
         }
       />

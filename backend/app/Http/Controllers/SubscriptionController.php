@@ -248,6 +248,9 @@ class SubscriptionController extends Controller
             $paymentNotes .= " + إضافة حزمة أكواد ({$codePackage->name})";
         }
 
+        $oldPlan = $subscription->plan;
+        $oldCycle = $subscription->billing_cycle ?: $subscription->billing_period;
+
         $subscription->update([
             'plan_id' => $plan->id,
             'billing_period' => $details['billing_cycle'],
@@ -260,8 +263,34 @@ class SubscriptionController extends Controller
             'status' => 'Active',
         ]);
 
+        // Record plan change history (future purchases only)
+        if (\Illuminate\Support\Facades\Schema::hasTable('teacher_plan_change_histories')) {
+            \App\Models\TeacherPlanChangeHistory::create([
+                'teacher_id' => $teacher->id,
+                'from_plan_id' => $oldPlan?->id,
+                'to_plan_id' => $plan->id,
+                'from_plan_name' => $oldPlan?->name,
+                'to_plan_name' => $plan->name,
+                'from_billing_type' => $oldPlan?->billing_type ?: 'monthly',
+                'to_billing_type' => $plan->billing_type ?: 'monthly',
+                'from_cycle' => $oldCycle,
+                'to_cycle' => $details['billing_cycle'],
+                'from_commission_percentage' => $oldPlan?->commission_percentage,
+                'to_commission_percentage' => $plan->commission_percentage,
+                'changed_by_id' => $request->user()?->id,
+                'changed_by_name' => $request->user()?->name,
+                'approval_mode' => 'admin_assigned',
+                'reason' => $request->input('notes') ?: "تعيين/ترقية باقة من لوحة الإدارة",
+                'effective_at' => Carbon::now(),
+            ]);
+        }
+
+        $isNonCash = $request->boolean('is_non_cash', true);
+        $isTest = $request->boolean('is_test', false);
+        $paymentMethod = $request->input('payment_method', $isNonCash ? 'admin_activation' : 'bank_transfer');
+
         // Create subscription payment log
-        $subPayment = SubscriptionPayment::create([
+        $subPaymentPayload = [
             'teacher_subscription_id' => $subscription->id,
             'amount' => $grandTotal,
             'payment_status' => 'Paid',
@@ -269,19 +298,30 @@ class SubscriptionController extends Controller
             'payment_date' => Carbon::now(),
             'admin_name' => $request->user()->name,
             'admin_id' => $request->user()->id ?? null,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('subscription_payments', 'payment_method')) {
+            $subPaymentPayload['payment_method'] = $paymentMethod;
+            $subPaymentPayload['is_non_cash'] = $isNonCash;
+            $subPaymentPayload['is_test'] = $isTest;
+            $subPaymentPayload['receipt_reference'] = $request->input('receipt_reference');
+        }
+        $subPayment = SubscriptionPayment::create($subPaymentPayload);
 
-        MoneyLedgerService::recordEvent([
-            'event_type' => 'subscription_payment',
-            'amount_paid' => (float) $grandTotal,
-            'teacher_id' => $teacher->id,
-            'subscription_payment_id' => $subPayment->id,
-            'payment_method' => 'subscription',
-            'source_table' => 'subscription_payments',
-            'source_id' => $subPayment->id,
-            'description' => $paymentNotes,
-            'occurred_at' => Carbon::now(),
-        ]);
+        if ($grandTotal > 0) {
+            MoneyLedgerService::recordEvent([
+                'event_type' => 'subscription_payment',
+                'amount_paid' => (float) $grandTotal,
+                'teacher_id' => $teacher->id,
+                'subscription_payment_id' => $subPayment->id,
+                'payment_method' => $paymentMethod,
+                'funding_source' => $isTest ? 'test' : ($isNonCash ? 'admin_credit' : 'cash_code'),
+                'is_test' => $isTest,
+                'source_table' => 'subscription_payments',
+                'source_id' => $subPayment->id,
+                'description' => $paymentNotes,
+                'occurred_at' => Carbon::now(),
+            ]);
+        }
 
         // Send Notification
         $this->notificationService->sendNotification(
@@ -361,38 +401,33 @@ class SubscriptionController extends Controller
             $newEndDate = $today->copy()->addDays($days)->toDateString();
         }
 
-        // Calculate price dynamically based on days using the plan's monthly price
-        $monthlyPrice = (float)($newPlan->price ?? $newPlan->price_egp ?? 0);
-        $basePrice = ($monthlyPrice / 30.0) * $days;
-        
-        $discountPercentage = 0.00;
-        if ($durationDays === null && !is_numeric($billingCycle)) {
-            $settings = $this->getSettings();
-            $semiDiscount = isset($settings['discount_semi_annually']) ? (float)$settings['discount_semi_annually'] : 10.00;
-            $annualDiscount = isset($settings['discount_annually']) ? (float)$settings['discount_annually'] : 20.00;
-            
-            if ($billingCycle === 'semi_annual') {
-                $discountPercentage = $semiDiscount;
-            } elseif ($billingCycle === 'annual' || $billingCycle === 'yearly') {
-                $discountPercentage = $annualDiscount;
-            }
-        }
-        
-        $discountAmount = $basePrice * ($discountPercentage / 100.0);
-        $finalPrice = $basePrice - $discountAmount;
+        // Single authoritative server-side cycle pricing (fixes 365/30 drift bug!)
+        $settings = $this->getSettings();
+        $semiDiscount = isset($settings['discount_semi_annually']) ? (float) $settings['discount_semi_annually'] : 10.0;
+        $cycleForPricing = is_numeric($billingCycle) ? 'custom' : (string) $billingCycle;
+        $customDaysArg = ($durationDays !== null && !in_array(strtolower($cycleForPricing), ['monthly', 'quarterly', 'semi_annual', 'annual', 'yearly'], true))
+            ? (int) $durationDays
+            : (is_numeric($billingCycle) ? (int) $billingCycle : null);
+
+        $pricing = TeacherSubscriptionBillingService::calculateCyclePricing(
+            $newPlan,
+            $cycleForPricing,
+            $customDaysArg,
+            $semiDiscount
+        );
 
         return [
             'start_date' => $newStartDate,
             'end_date' => $newEndDate,
             'details' => [
-                'months' => round($days / 30.0, 1),
-                'days' => $days,
-                'billing_cycle' => is_numeric($billingCycle) ? 'custom' : $billingCycle,
-                'discount_percentage' => $discountPercentage,
-                'discount_amount' => round($discountAmount, 2),
-                'final_price' => round($finalPrice, 2),
-                'base_price' => round($basePrice, 2)
-            ]
+                'months' => $pricing['months'],
+                'days' => $pricing['days'],
+                'billing_cycle' => $pricing['billing_cycle'],
+                'discount_percentage' => $pricing['discount_percentage'],
+                'discount_amount' => $pricing['discount_amount'],
+                'final_price' => $pricing['final_price'],
+                'base_price' => $pricing['base_price'],
+            ],
         ];
     }
 
@@ -433,15 +468,43 @@ class SubscriptionController extends Controller
         ]);
 
         $price = $details['final_price'];
-        SubscriptionPayment::create([
+        $isNonCash = $request->boolean('is_non_cash', false);
+        $isTest = $request->boolean('is_test', false);
+        $paymentMethod = $request->input('payment_method', $isNonCash ? 'admin_activation' : 'bank_transfer');
+        $renewalNotes = "تجديد الباقة الحالية ({$plan->name}) - دورة {$details['billing_cycle']}";
+
+        $pmtPayload = [
             'teacher_subscription_id' => $subscription->id,
             'amount' => $price,
             'payment_status' => 'Paid',
-            'notes' => "تجديد الباقة الحالية ({$plan->name}) - دورة {$details['billing_cycle']}",
+            'notes' => $renewalNotes,
             'payment_date' => Carbon::now(),
             'admin_name' => $request->user()->name,
             'admin_id' => $request->user()->id ?? null,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('subscription_payments', 'payment_method')) {
+            $pmtPayload['payment_method'] = $paymentMethod;
+            $pmtPayload['is_non_cash'] = $isNonCash;
+            $pmtPayload['is_test'] = $isTest;
+            $pmtPayload['receipt_reference'] = $request->input('receipt_reference');
+        }
+        $subPayment = SubscriptionPayment::create($pmtPayload);
+
+        if ($price > 0) {
+            MoneyLedgerService::recordEvent([
+                'event_type' => 'subscription_payment',
+                'amount_paid' => (float) $price,
+                'teacher_id' => $teacher->id,
+                'subscription_payment_id' => $subPayment->id,
+                'payment_method' => $paymentMethod,
+                'funding_source' => $isTest ? 'test' : ($isNonCash ? 'admin_credit' : 'cash_code'),
+                'is_test' => $isTest,
+                'source_table' => 'subscription_payments',
+                'source_id' => $subPayment->id,
+                'description' => $renewalNotes,
+                'occurred_at' => Carbon::now(),
+            ]);
+        }
 
         $this->notificationService->sendNotification(
             'تجديد الاشتراك',
@@ -1303,6 +1366,75 @@ class SubscriptionController extends Controller
                 }
             }
 
+            // Check if auto-approve plan changes is enabled in platform_settings
+            $platformSettings = \App\Models\PlatformSetting::first();
+            $autoApprove = $request->type === 'plan_upgrade'
+                && \Illuminate\Support\Facades\Schema::hasColumn('platform_settings', 'auto_approve_plan_changes')
+                && (bool) ($platformSettings?->auto_approve_plan_changes ?? false);
+
+            if ($autoApprove && isset($plan)) {
+                $oldPlan = $subscription?->plan;
+                $oldCycle = $subscription?->billing_cycle ?: $subscription?->billing_period;
+
+                if ($subscription) {
+                    $subscription->update([
+                        'plan_id' => $plan->id,
+                        'billing_period' => $billingCycle,
+                        'billing_cycle' => $billingCycle,
+                        'discount_percentage' => $discountPercentage,
+                        'discount_amount' => $discountAmount,
+                        'final_price' => $finalPrice,
+                        'start_date' => $calc['start_date'],
+                        'end_date' => $calc['end_date'],
+                        'status' => 'Active',
+                    ]);
+                } else {
+                    $subscription = TeacherSubscription::create([
+                        'teacher_id' => $teacher->id,
+                        'plan_id' => $plan->id,
+                        'billing_period' => $billingCycle,
+                        'billing_cycle' => $billingCycle,
+                        'discount_percentage' => $discountPercentage,
+                        'discount_amount' => $discountAmount,
+                        'final_price' => $finalPrice,
+                        'start_date' => $calc['start_date'],
+                        'end_date' => $calc['end_date'],
+                        'status' => 'Active',
+                        'used_storage_bytes' => 0,
+                        'used_codes' => 0,
+                    ]);
+                }
+
+                if (\Illuminate\Support\Facades\Schema::hasTable('teacher_plan_change_histories')) {
+                    \App\Models\TeacherPlanChangeHistory::create([
+                        'teacher_id' => $teacher->id,
+                        'from_plan_id' => $oldPlan?->id,
+                        'to_plan_id' => $plan->id,
+                        'from_plan_name' => $oldPlan?->name,
+                        'to_plan_name' => $plan->name,
+                        'from_billing_type' => $oldPlan?->billing_type ?: 'monthly',
+                        'to_billing_type' => $plan->billing_type ?: 'monthly',
+                        'from_cycle' => $oldCycle,
+                        'to_cycle' => $billingCycle,
+                        'from_commission_percentage' => $oldPlan?->commission_percentage,
+                        'to_commission_percentage' => $plan->commission_percentage,
+                        'changed_by_id' => $teacher->id,
+                        'changed_by_name' => $teacher->name,
+                        'approval_mode' => 'auto_approved',
+                        'reason' => 'تغيير فوري تلقائي للباقة (تطبق النسبة والحدود الجديدة على المبيعات المستقبلية فقط)',
+                        'effective_at' => Carbon::now(),
+                    ]);
+                }
+
+                $this->syncService->syncStorageAndCodes($teacher->id);
+
+                return response()->json([
+                    'message' => "تم تفعيل باقة ({$plan->name}) بنجاح فوراً. تطبق النسبة والحدود الجديدة على المبيعات المستقبلية فقط.",
+                    'auto_approved' => true,
+                    'subscription' => $subscription->fresh('plan'),
+                ]);
+            }
+
             $upgradeRequest = SubscriptionRequest::create([
                 'teacher_id' => $teacher->id,
                 'type' => $request->type,
@@ -1500,10 +1632,27 @@ class SubscriptionController extends Controller
         ]);
 
         $data = $request->all();
+        $billingType = $data['billing_type'] ?? 'monthly';
         $studentCap = (int) ($data['student_cap'] ?? $data['included_codes'] ?? $data['max_codes_limit'] ?? 0);
-        if ($studentCap < 1) {
-            return response()->json(['message' => 'الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
+        if ($billingType === 'monthly' && $studentCap < 1) {
+            return response()->json(['message' => 'الحد الأقصى للطلاب مطلوب ويجب أن يكون أكبر من صفر في نظام الباقة الشهرية الثابتة.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
         }
+        if ($billingType === 'revenue_sharing') {
+            if (!isset($data['commission_percentage']) || $data['commission_percentage'] === '' || (float) $data['commission_percentage'] <= 0) {
+                return response()->json(['message' => 'نسبة عمولة المنصة مطلوبة ويجب أن تكون أكبر من 0% في نظام النسبة.', 'errors' => ['commission_percentage' => ['نسبة العمولة مطلوبة في نظام النسبة.']]], 422);
+            }
+            $commissionPct = round((float) $data['commission_percentage'], 2);
+            $studentCap = max(0, $studentCap);
+        } else {
+            // Model A: fixed monthly package defaults to 0% commission unless explicitly specified
+            $commissionPct = isset($data['commission_percentage']) && $data['commission_percentage'] !== ''
+                ? round((float) $data['commission_percentage'], 2)
+                : 0.00;
+        }
+        $data['billing_type'] = $billingType;
+        $data['commission_percentage'] = $commissionPct;
+        $data['max_courses'] = isset($data['max_courses']) && $data['max_courses'] !== '' ? max(0, (int) $data['max_courses']) : 0;
+        $data['codes_limit_type'] = ($billingType === 'revenue_sharing' && $studentCap === 0) ? 'unlimited' : 'max';
 
         if (empty($data['slug'])) {
             $data['slug'] = \Illuminate\Support\Str::slug($data['name']) ?: ('plan-' . time());
@@ -1615,10 +1764,29 @@ class SubscriptionController extends Controller
         $oldValues = $plan->toArray();
 
         $data = $request->all();
+        $billingType = $data['billing_type'] ?? ($plan->billing_type ?: 'monthly');
         $studentCap = (int) ($data['student_cap'] ?? $data['included_codes'] ?? $plan->student_cap ?? $plan->included_codes ?? 0);
-        if ($studentCap < 1) {
-            return response()->json(['message' => 'الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
+        if ($billingType === 'monthly' && $studentCap < 1) {
+            return response()->json(['message' => 'الحد الأقصى للطلاب مطلوب ويجب أن يكون أكبر من صفر في نظام الباقة الشهرية الثابتة.', 'errors' => ['student_cap' => ['الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.']]], 422);
         }
+        if ($billingType === 'revenue_sharing') {
+            $rawComm = array_key_exists('commission_percentage', $data) ? $data['commission_percentage'] : $plan->commission_percentage;
+            if ($rawComm === null || $rawComm === '' || (float) $rawComm <= 0) {
+                return response()->json(['message' => 'نسبة عمولة المنصة مطلوبة ويجب أن تكون أكبر من 0% في نظام النسبة.', 'errors' => ['commission_percentage' => ['نسبة العمولة مطلوبة في نظام النسبة.']]], 422);
+            }
+            $commissionPct = round((float) $rawComm, 2);
+            $studentCap = max(0, $studentCap);
+        } else {
+            $commissionPct = array_key_exists('commission_percentage', $data) && $data['commission_percentage'] !== '' && $data['commission_percentage'] !== null
+                ? round((float) $data['commission_percentage'], 2)
+                : 0.00;
+        }
+        $data['billing_type'] = $billingType;
+        $data['commission_percentage'] = $commissionPct;
+        $data['max_courses'] = array_key_exists('max_courses', $data) && $data['max_courses'] !== '' && $data['max_courses'] !== null
+            ? max(0, (int) $data['max_courses'])
+            : (int) ($plan->max_courses ?? 0);
+        $data['codes_limit_type'] = ($billingType === 'revenue_sharing' && $studentCap === 0) ? 'unlimited' : 'max';
 
         if (empty($data['slug'])) {
             $data['slug'] = \Illuminate\Support\Str::slug($data['name']) ?: $plan->slug;
@@ -2212,47 +2380,80 @@ class SubscriptionController extends Controller
             'extra_student_codes' => $extraCodes,
             'storage_limit_gb' => $finalStorage,
             'student_codes_limit' => $finalCodes,
+            'commission_percentage_override' => ($override && isset($override->commission_percentage) && $override->commission_percentage !== null) ? (float) $override->commission_percentage : null,
+            'max_courses_override' => ($override && isset($override->max_courses_override) && $override->max_courses_override !== null) ? (int) $override->max_courses_override : null,
+            'effective_commission_rate' => MoneyLedgerService::resolveCommissionRate((int) $id),
         ]);
     }
 
     public function updateTeacherResourceOverrides(Request $request, $id)
     {
         $teacher = User::where('id', $id)->where('role', 'teacher')->firstOrFail();
-        
+
         $request->validate([
             'extra_storage_gb' => 'required|integer|min:0',
             'extra_student_codes' => 'required|integer|min:0',
+            'commission_percentage' => 'nullable|numeric|between:0,100',
+            'max_courses_override' => 'nullable|integer|min:0',
+            'reason' => 'nullable|string|max:500',
         ]);
-        
+
         $subscription = TeacherSubscription::where('teacher_id', $id)->first();
-        
+
         // Target total extra values input by admin
         $targetExtraStorage = (float) $request->extra_storage_gb;
         $targetExtraCodes = (int) $request->extra_student_codes;
-        
+
         // Sum active addons & sales values
         $addonStorage = (float) ($subscription ? ($subscription->addons()->where('type', 'storage')->sum('amount') ?? 0) : 0.0);
         $salesStorage = (float) ($subscription ? ($subscription->allocated_storage_from_sales ?? 0) : 0.0);
         $addonCodes = (int) ($subscription ? ($subscription->addons()->where('type', 'codes')->sum('amount') ?? 0) : 0);
-        
+
         // Manual override is the difference to reach target
         $manualStorage = max(0.0, $targetExtraStorage - $addonStorage - $salesStorage);
         $manualCodes = max(0, $targetExtraCodes - $addonCodes);
-        
+
         $override = TeacherResourceOverride::where('teacher_id', $id)->first();
         $oldStorage = $override ? $override->extra_storage_gb : 0;
         $oldCodes = $override ? $override->extra_student_codes : 0;
-        
+        $oldComm = $override ? ($override->commission_percentage ?? null) : null;
+        $oldMaxCourses = $override ? ($override->max_courses_override ?? null) : null;
+
+        $updatePayload = [
+            'extra_storage_gb' => $manualStorage,
+            'extra_student_codes' => $manualCodes,
+            'created_by' => $override ? $override->created_by : auth()->id(),
+            'updated_by' => auth()->id(),
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('teacher_resource_overrides', 'commission_percentage')) {
+            if ($request->exists('commission_percentage')) {
+                $updatePayload['commission_percentage'] = ($request->input('commission_percentage') === '' || $request->input('commission_percentage') === null)
+                    ? null
+                    : round((float) $request->input('commission_percentage'), 2);
+            }
+            if ($request->exists('max_courses_override')) {
+                $updatePayload['max_courses_override'] = ($request->input('max_courses_override') === '' || $request->input('max_courses_override') === null)
+                    ? null
+                    : (int) $request->input('max_courses_override');
+            }
+        }
+
         $override = TeacherResourceOverride::updateOrCreate(
             ['teacher_id' => $id],
-            [
-                'extra_storage_gb' => $manualStorage,
-                'extra_student_codes' => $manualCodes,
-                'created_by' => $override ? $override->created_by : auth()->id(),
-                'updated_by' => auth()->id(),
-            ]
+            $updatePayload
         );
-        
+
+        \App\Models\FinancialAuditLog::create([
+            'admin_id' => $request->user()?->id,
+            'admin_name' => $request->user()?->name ?? 'Admin',
+            'action' => "Teacher Override Updated (Teacher ID: {$id})",
+            'previous_value' => json_encode(['extra_storage_gb' => $oldStorage, 'extra_student_codes' => $oldCodes, 'commission_percentage' => $oldComm, 'max_courses_override' => $oldMaxCourses]),
+            'new_value' => json_encode(['extra_storage_gb' => $manualStorage, 'extra_student_codes' => $manualCodes, 'commission_percentage' => $override->commission_percentage ?? null, 'max_courses_override' => $override->max_courses_override ?? null]),
+            'reason' => $request->input('reason') ?: 'تحديث الاستثناءات المخصصة للمعلم',
+            'ip_address' => $request->ip(),
+        ]);
+
         \Log::info('ADMIN_RESOURCE_UPDATE', [
             'admin_id' => auth()->id(),
             'teacher_id' => $id,
@@ -2260,15 +2461,17 @@ class SubscriptionController extends Controller
             'new_extra_storage' => $manualStorage,
             'old_extra_codes' => $oldCodes,
             'new_extra_codes' => $manualCodes,
+            'old_commission_percentage' => $oldComm,
+            'new_commission_percentage' => $override->commission_percentage ?? null,
         ]);
-        
+
         // Recalculate limits immediately
         $bunnyService = new \App\Services\BunnyStreamService();
         $bunnyService->recalculateStorage($id);
-        
+
         // Load the updated subscription to calculate correct final limits
         $subscription = TeacherSubscription::with('plan')->where('teacher_id', $id)->first();
-        
+
         if ($subscription) {
             $finalStorage = (float) $subscription->total_storage_gb;
             $finalCodes = $subscription->total_codes;
@@ -2282,17 +2485,233 @@ class SubscriptionController extends Controller
             $newStorage = $manualStorage;
             $newCodes = $manualCodes;
         }
-        
+
         // Clear caches if any
         \Cache::forget("teacher_subscription_{$id}");
-        
+
         return response()->json([
             'success' => true,
             'storage_limit_gb' => $finalStorage,
             'student_codes_limit' => $finalCodes,
             'extra_storage_gb' => $newStorage,
             'extra_student_codes' => $newCodes,
+            'commission_percentage_override' => $override->commission_percentage !== null ? (float) $override->commission_percentage : null,
+            'max_courses_override' => $override->max_courses_override !== null ? (int) $override->max_courses_override : null,
+            'effective_commission_rate' => MoneyLedgerService::resolveCommissionRate((int) $id),
         ]);
+    }
+
+    /**
+     * GET /api/admin/subscriptions/invoices
+     * Dedicated Teacher Subscription (SaaS) Accounting view:
+     *  - Pending/Paid/Cancelled SubscriptionInvoices
+     *  - Historical SubscriptionPayments (with cash vs admin-activated/test labels)
+     *  - SaaS KPIs: MRR, active/expired teachers, unpaid/overdue, this month vs prev month (null growth when prev = 0)
+     */
+    public function listSubscriptionInvoicesAdmin(Request $request)
+    {
+        $cairoNow = Carbon::now('Africa/Cairo');
+        $monthStart = $cairoNow->copy()->startOfMonth()->utc();
+        $monthEnd = $cairoNow->copy()->endOfMonth()->utc();
+        $prevMonthStart = $cairoNow->copy()->subMonthNoOverflow()->startOfMonth()->utc();
+        $prevMonthEnd = $cairoNow->copy()->subMonthNoOverflow()->endOfMonth()->utc();
+
+        $invoices = \App\Models\SubscriptionInvoice::with(['teacher:id,name,email,phone', 'plan:id,name,billing_type'])
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function ($inv) {
+                $isOverdue = $inv->status === 'Pending' && $inv->period_end && Carbon::parse($inv->period_end)->isPast();
+                return [
+                    'id' => $inv->id,
+                    'teacher_id' => $inv->teacher_id,
+                    'teacher_name' => $inv->teacher?->name ?? 'معلم',
+                    'teacher_email' => $inv->teacher?->email,
+                    'plan_name' => $inv->plan?->name ?? 'باقة',
+                    'billing_type' => $inv->plan?->billing_type ?? 'monthly',
+                    'period' => $inv->period,
+                    'period_start' => $inv->period_start?->toDateString(),
+                    'period_end' => $inv->period_end?->toDateString(),
+                    'kind' => $inv->kind,
+                    'cycle' => $inv->cycle,
+                    'active_students' => (int) $inv->active_students,
+                    'overage_students' => (int) $inv->overage_students,
+                    'base_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->base_amount_piasters),
+                    'overage_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->overage_amount_piasters),
+                    'total_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->total_amount_piasters),
+                    'paid_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->paid_amount_piasters),
+                    'due_amount' => TeacherSubscriptionBillingService::piastersToEgp((int) $inv->due_amount_piasters),
+                    'status' => $isOverdue ? 'Overdue' : $inv->status,
+                    'raw_status' => $inv->status,
+                    'payment_method' => $inv->payment_method ?? 'manual_transfer',
+                    'is_non_cash' => (bool) ($inv->is_non_cash ?? false),
+                    'is_test' => (bool) ($inv->is_test ?? false),
+                    'receipt_reference' => $inv->receipt_reference ?? null,
+                    'confirmed_by' => $inv->confirmed_by,
+                    'confirmed_by_name' => $inv->confirmed_by_name ?? null,
+                    'paid_at' => $inv->paid_at?->toDateTimeString(),
+                    'notes' => $inv->notes,
+                    'rejected_reason' => $inv->rejected_reason ?? null,
+                    'created_at' => $inv->created_at?->toDateTimeString(),
+                ];
+            });
+
+        $payments = SubscriptionPayment::with(['subscription.teacher:id,name,email', 'subscription.plan:id,name,billing_type'])
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($pmt) {
+                $tName = $pmt->subscription?->teacher?->name ?? 'معلم';
+                $notes = (string) ($pmt->notes ?? '');
+                $looksTest = (bool) ($pmt->is_test ?? false)
+                    || str_contains(mb_strtolower($tName), 'تيست')
+                    || str_contains(mb_strtolower($notes), 'تيست');
+                $isNonCash = (bool) ($pmt->is_non_cash ?? false) || $looksTest;
+
+                return [
+                    'id' => $pmt->id,
+                    'teacher_id' => $pmt->subscription?->teacher_id,
+                    'teacher_name' => $tName,
+                    'plan_name' => $pmt->subscription?->plan?->name ?? 'باقة',
+                    'billing_type' => $pmt->subscription?->plan?->billing_type ?? 'monthly',
+                    'amount' => round((float) $pmt->amount, 2),
+                    'payment_status' => $pmt->payment_status,
+                    'payment_method' => $pmt->payment_method ?? ($pmt->admin_id ? 'admin_activation' : 'manual_transfer'),
+                    'is_non_cash' => $isNonCash,
+                    'is_test' => $looksTest,
+                    'receipt_reference' => $pmt->receipt_reference ?? null,
+                    'admin_id' => $pmt->admin_id,
+                    'admin_name' => $pmt->admin_name,
+                    'notes' => $pmt->notes,
+                    'payment_date' => $pmt->payment_date?->toDateTimeString() ?? $pmt->created_at?->toDateTimeString(),
+                ];
+            });
+
+        // SaaS KPIs strictly from money_ledger + teacher_subscriptions
+        $subTotal = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')->sum('amount_paid_piasters')) / 100, 2);
+        $subThisMonth = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
+            ->sum('amount_paid_piasters')) / 100, 2);
+        $subPrevMonth = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
+            ->sum('amount_paid_piasters')) / 100, 2);
+
+        // Growth is null when previous month is 0 (UI shows "—", never fake "100%+")
+        $growthPercent = $subPrevMonth > 0
+            ? round((($subThisMonth - $subPrevMonth) / $subPrevMonth) * 100, 1)
+            : null;
+
+        $allSubs = TeacherSubscription::with('plan')->get();
+        $activeCount = 0;
+        $expiredCount = 0;
+        $mrrPiasters = 0;
+        foreach ($allSubs as $s) {
+            $end = $s->end_date ? Carbon::parse($s->end_date) : null;
+            $isExp = ($end && Carbon::today()->gt($end)) || strtolower((string) $s->status) === 'expired';
+            if ($isExp) {
+                $expiredCount++;
+            } else {
+                $activeCount++;
+                if ($s->plan && ($s->plan->billing_type ?: 'monthly') === 'monthly') {
+                    $mrrPiasters += (int) round(((float) ($s->plan->price ?? 0)) * 100);
+                }
+            }
+        }
+
+        $pendingInvoices = $invoices->where('raw_status', 'Pending');
+        $overdueInvoices = $invoices->where('status', 'Overdue');
+        $cashSubRevenue = round($payments->where('payment_status', 'Paid')->where('is_non_cash', false)->where('is_test', false)->sum('amount'), 2);
+        $nonCashTestSubRevenue = round($payments->where('payment_status', 'Paid')->filter(fn ($p) => $p['is_non_cash'] || $p['is_test'])->sum('amount'), 2);
+
+        return response()->json([
+            'summary' => [
+                'mrr' => TeacherSubscriptionBillingService::piastersToEgp($mrrPiasters),
+                'lifetime_revenue' => $subTotal,
+                'cash_revenue' => $cashSubRevenue,
+                'non_cash_or_test_revenue' => $nonCashTestSubRevenue,
+                'this_month_revenue' => $subThisMonth,
+                'prev_month_revenue' => $subPrevMonth,
+                'growth_percentage' => $growthPercent,
+                'active_teachers' => $activeCount,
+                'expired_teachers' => $expiredCount,
+                'pending_invoices_count' => $pendingInvoices->count(),
+                'pending_invoices_amount' => round($pendingInvoices->sum('due_amount'), 2),
+                'overdue_invoices_count' => $overdueInvoices->count(),
+                'overdue_invoices_amount' => round($overdueInvoices->sum('due_amount'), 2),
+            ],
+            'invoices' => $invoices->values(),
+            'payments' => $payments->values(),
+        ]);
+    }
+
+    /**
+     * POST /api/admin/subscriptions/invoices/{id}/confirm
+     */
+    public function confirmSubscriptionInvoiceAdmin(Request $request, $invoiceId)
+    {
+        $validated = $request->validate([
+            'payment_method' => 'nullable|string|in:bank_transfer,vodafone_cash,cash,code,admin_activation',
+            'is_non_cash' => 'nullable|boolean',
+            'is_test' => 'nullable|boolean',
+            'receipt_reference' => 'nullable|string|max:128',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = TeacherSubscriptionBillingService::confirmPendingInvoice(
+                (int) $invoiceId,
+                $request->user(),
+                $validated
+            );
+
+            AdminActivityLog::create([
+                'admin_name' => $request->user()->name,
+                'action_type' => "تأكيد فاتورة اشتراك معلم #{$invoiceId} (حالة الدفع: Paid)",
+                'ip_address' => $request->ip(),
+            ]);
+
+            return response()->json([
+                'message' => $result['already_paid']
+                    ? 'هذه الفاتورة مؤكدة ومدفوعة بالفعل.'
+                    : 'تم تأكيد سداد فاتورة الاشتراك وتسجيلها في دفتر الأستاذ بنجاح.',
+                'invoice' => $result['invoice'],
+                'already_paid' => $result['already_paid'],
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * POST /api/admin/subscriptions/invoices/{id}/reject
+     */
+    public function rejectSubscriptionInvoiceAdmin(Request $request, $invoiceId)
+    {
+        $validated = $request->validate([
+            'reason' => 'required|string|min:3|max:500',
+        ], [
+            'reason.required' => 'يرجى إدخال سبب رفض الفاتورة.',
+        ]);
+
+        try {
+            $invoice = TeacherSubscriptionBillingService::rejectPendingInvoice(
+                (int) $invoiceId,
+                $request->user(),
+                trim($validated['reason'])
+            );
+
+            AdminActivityLog::create([
+                'admin_name' => $request->user()->name,
+                'action_type' => "رفض فاتورة اشتراك معلم #{$invoiceId}: {$validated['reason']}",
+                'ip_address' => $request->ip(),
+            ]);
+
+            return response()->json([
+                'message' => 'تم رفض وإلغاء الفاتورة المعلقة بنجاح.',
+                'invoice' => $invoice,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function deleteTeacherResourceOverrides(Request $request, $id)

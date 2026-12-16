@@ -4,16 +4,94 @@ namespace App\Services;
 
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\MoneyLedger;
 use App\Models\SubscriptionInvoice;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
+use App\Models\TeacherPlanChangeHistory;
 use App\Models\TeacherSubscription;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class TeacherSubscriptionBillingService
 {
+    /**
+     * Single authoritative cycle pricing function in integer piasters.
+     * Fixes the 365/30 drift bug:
+     *   - monthly:     1 month  (30 days)  = monthly_piasters
+     *   - quarterly:   3 months (90 days)  = monthly_piasters * 3
+     *   - semi_annual: 6 months (180 days) = round(monthly_piasters * 6 * (100 - semiDiscount) / 100)
+     *   - annual:     12 months (365 days) = round(monthly_piasters * 12 * (100 - plan.annual_discount_percent) / 100)
+     */
+    public static function calculateCyclePricing(
+        SubscriptionPlan $plan,
+        string $billingCycle = 'monthly',
+        ?int $customDays = null,
+        ?float $fallbackSemiDiscount = 10.0
+    ): array {
+        $normalized = strtolower(trim($billingCycle));
+        if ($normalized === 'yearly') {
+            $normalized = 'annual';
+        }
+
+        $monthlyEgp = (float) ($plan->price ?? $plan->price_egp ?? 0);
+        $monthlyPiasters = (int) round($monthlyEgp * 100);
+        $planAnnualDiscount = max(0, min(100, (int) ($plan->annual_discount_percent ?? 0)));
+
+        if ($customDays !== null && $customDays > 0 && !in_array($normalized, ['monthly', 'quarterly', 'semi_annual', 'annual'], true)) {
+            $days = $customDays;
+            $months = round($days / 30.0, 2);
+            $basePiasters = (int) round(($monthlyPiasters / 30.0) * $days);
+            $discountPct = 0.0;
+            $finalPiasters = $basePiasters;
+            $cycleKey = 'custom';
+        } elseif ($normalized === 'annual') {
+            $days = 365;
+            $months = 12;
+            $basePiasters = $monthlyPiasters * 12;
+            $discountPct = (float) $planAnnualDiscount;
+            $finalPiasters = (int) round($basePiasters * (100 - $planAnnualDiscount) / 100);
+            $cycleKey = 'annual';
+        } elseif ($normalized === 'semi_annual') {
+            $days = 180;
+            $months = 6;
+            $basePiasters = $monthlyPiasters * 6;
+            $discountPct = max(0.0, min(100.0, (float) ($fallbackSemiDiscount ?? 0.0)));
+            $finalPiasters = (int) round($basePiasters * (100 - $discountPct) / 100);
+            $cycleKey = 'semi_annual';
+        } elseif ($normalized === 'quarterly') {
+            $days = 90;
+            $months = 3;
+            $basePiasters = $monthlyPiasters * 3;
+            $discountPct = 0.0;
+            $finalPiasters = $basePiasters;
+            $cycleKey = 'quarterly';
+        } else {
+            $days = 30;
+            $months = 1;
+            $basePiasters = $monthlyPiasters;
+            $discountPct = 0.0;
+            $finalPiasters = $basePiasters;
+            $cycleKey = 'monthly';
+        }
+
+        $discountPiasters = max(0, $basePiasters - $finalPiasters);
+
+        return [
+            'billing_cycle' => $cycleKey,
+            'months' => $months,
+            'days' => $days,
+            'base_price_piasters' => $basePiasters,
+            'discount_percentage' => $discountPct,
+            'discount_amount_piasters' => $discountPiasters,
+            'final_price_piasters' => $finalPiasters,
+            'base_price' => self::piastersToEgp($basePiasters),
+            'discount_amount' => self::piastersToEgp($discountPiasters),
+            'final_price' => self::piastersToEgp($finalPiasters),
+        ];
+    }
     /**
      * Format integer piasters to EGP number and formatted Arabic string (e.g. 1,300 ج.م or 649.95 ج.م).
      */
@@ -84,18 +162,23 @@ class TeacherSubscriptionBillingService
             'price_egp' => self::piastersToEgp($monthlyPiasters),
             'video_storage_gb' => $storageGbLimit,
             'student_codes' => $studentCap,
+            'max_courses' => $plan->max_courses !== null ? (int) $plan->max_courses : 0,
             'billing_type' => $plan->billing_type ?: 'monthly',
-            'commission_percentage' => $plan->commission_percentage !== null ? (float) $plan->commission_percentage : null,
+            'billing_model_label' => ($plan->billing_type === 'revenue_sharing') ? 'نظام النسبة (مشاركة أرباح)' : 'باقة شهرية ثابتة',
+            'commission_percentage' => $plan->commission_percentage !== null
+                ? (float) $plan->commission_percentage
+                : (($plan->billing_type === 'revenue_sharing') ? 20.0 : 0.0),
         ];
     }
 
     /**
-     * Compute active students and per-course breakdown for a teacher.
+     * Compute active students and per-course breakdown for a teacher,
+     * including explicit Free vs Paid student breakdown (free students still count toward cap).
      */
     public static function getStudentBreakdown(int $teacherId): array
     {
         $courses = Course::where('teacher_id', $teacherId)
-            ->select(['id', 'title', 'grade', 'subject'])
+            ->select(['id', 'title', 'grade', 'subject', 'price'])
             ->orderBy('id')
             ->get();
 
@@ -103,17 +186,41 @@ class TeacherSubscriptionBillingService
         if ($courseIds->isEmpty()) {
             return [
                 'active_students' => 0,
+                'paid_students' => 0,
+                'free_only_students' => 0,
                 'breakdown' => [],
             ];
         }
 
-        // Distinct active students across all teacher courses
-        $activeStudentsTotal = (int) Enrollment::whereIn('enrollments.course_id', $courseIds)
+        // Distinct active student IDs across all teacher courses (free + paid both count toward student cap)
+        $activeStudentIds = Enrollment::whereIn('enrollments.course_id', $courseIds)
             ->join('users', 'enrollments.student_id', '=', 'users.id')
             ->where('users.role', 'student')
             ->where('users.status', 'active')
-            ->distinct('enrollments.student_id')
-            ->count('enrollments.student_id');
+            ->distinct()
+            ->pluck('enrollments.student_id');
+
+        $activeStudentsTotal = $activeStudentIds->count();
+
+        // Distinct active students enrolled in at least one PAID course (price > 0) or with a paid money_ledger row
+        $paidCourseIds = $courses->filter(fn ($c) => (float) $c->price > 0)->pluck('id');
+        $paidByCourseEnroll = $paidCourseIds->isNotEmpty()
+            ? Enrollment::whereIn('enrollments.course_id', $paidCourseIds)
+                ->whereIn('enrollments.student_id', $activeStudentIds)
+                ->distinct()
+                ->pluck('enrollments.student_id')
+            : collect();
+
+        $paidByLedger = MoneyLedger::where('teacher_id', $teacherId)
+            ->whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->where('amount_paid_piasters', '>', 0)
+            ->whereIn('student_id', $activeStudentIds)
+            ->distinct()
+            ->pluck('student_id');
+
+        $paidStudentIdSet = $paidByCourseEnroll->merge($paidByLedger)->unique()->flip();
+        $paidStudentsTotal = $paidStudentIdSet->count();
+        $freeOnlyStudentsTotal = max(0, $activeStudentsTotal - $paidStudentsTotal);
 
         // Active students per course
         $countsPerCourse = Enrollment::whereIn('enrollments.course_id', $courseIds)
@@ -129,17 +236,25 @@ class TeacherSubscriptionBillingService
         $breakdown = $courses->map(function ($course) use ($countsPerCourse, $sumCourseEnrollments) {
             $cnt = (int) ($countsPerCourse->get($course->id) ?? 0);
             $share = $sumCourseEnrollments > 0 ? round(($cnt / $sumCourseEnrollments) * 100, 1) : 0.0;
+            $price = (float) ($course->price ?? 0);
+            $isFree = $price <= 0.0;
             return [
                 'course_id' => $course->id,
                 'title' => $course->title,
                 'grade' => $course->grade,
+                'price' => $price,
+                'is_free' => $isFree,
                 'active_students' => $cnt,
+                'paid_students' => $isFree ? 0 : $cnt,
+                'free_students' => $isFree ? $cnt : 0,
                 'share_percent' => $share,
             ];
         })->sortByDesc('active_students')->values()->all();
 
         return [
             'active_students' => $activeStudentsTotal,
+            'paid_students' => $paidStudentsTotal,
+            'free_only_students' => $freeOnlyStudentsTotal,
             'breakdown' => $breakdown,
         ];
     }
@@ -287,8 +402,34 @@ class TeacherSubscriptionBillingService
             $warnings[] = "اقتربت من الحد الأقصى لاستهلاك الفيديو ({$videoPercent}%).";
         }
 
+        $effectiveCommissionRate = MoneyLedgerService::resolveCommissionRate($teacher->id);
+        $planChangeHistory = Schema::hasTable('teacher_plan_change_histories')
+            ? TeacherPlanChangeHistory::where('teacher_id', $teacher->id)
+                ->orderByDesc('created_at')
+                ->limit(20)
+                ->get()
+                ->map(fn ($h) => [
+                    'id' => $h->id,
+                    'from_plan_name' => $h->from_plan_name,
+                    'to_plan_name' => $h->to_plan_name,
+                    'from_billing_type' => $h->from_billing_type,
+                    'to_billing_type' => $h->to_billing_type,
+                    'from_cycle' => $h->from_cycle,
+                    'to_cycle' => $h->to_cycle,
+                    'from_commission_percentage' => $h->from_commission_percentage !== null ? (float) $h->from_commission_percentage : null,
+                    'to_commission_percentage' => $h->to_commission_percentage !== null ? (float) $h->to_commission_percentage : null,
+                    'changed_by_name' => $h->changed_by_name,
+                    'approval_mode' => $h->approval_mode,
+                    'reason' => $h->reason,
+                    'effective_at' => $h->effective_at?->toDateTimeString() ?? $h->created_at?->toDateTimeString(),
+                ])
+                ->values()
+                ->all()
+            : [];
+
         return [
             'plan' => $planData,
+            'effective_commission_rate' => $effectiveCommissionRate,
             'cycle' => $cycle,
             'status' => $isExpired ? 'Expired' : ($remainingDays <= 7 ? 'Expiring Soon' : $subscription->status),
             'period_key' => $periodKey,
@@ -298,6 +439,14 @@ class TeacherSubscriptionBillingService
             'is_expired' => $isExpired,
             'requires_attention' => $requiresAttention,
             'active_students' => $activeStudents,
+            'paid_students' => $studentStats['paid_students'] ?? 0,
+            'free_only_students' => $studentStats['free_only_students'] ?? 0,
+            'free_vs_paid_students' => [
+                'active_students' => $activeStudents,
+                'paid_students' => $studentStats['paid_students'] ?? 0,
+                'free_only_students' => $studentStats['free_only_students'] ?? 0,
+                'student_cap' => $cap,
+            ],
             'overage_students' => $overageStudents,
             'base_amount_piasters' => $basePiasters,
             'base_amount' => self::piastersToEgp($basePiasters),
@@ -337,8 +486,149 @@ class TeacherSubscriptionBillingService
             ],
             'breakdown' => $studentStats['breakdown'],
             'billing_history' => $billingHistory,
+            'plan_change_history' => $planChangeHistory,
             'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * Confirm a pending SubscriptionInvoice (Admin flow):
+     *  - Atomic DB transaction with lockForUpdate
+     *  - Marks invoice Paid, sets confirmed_by & paid_at
+     *  - Records SubscriptionPayment + money_ledger (event_type = subscription_payment)
+     *  - Activates/extends teacher_subscription dates cleanly
+     */
+    public static function confirmPendingInvoice(
+        int $invoiceId,
+        User $admin,
+        array $options = []
+    ): array {
+        return DB::transaction(function () use ($invoiceId, $admin, $options) {
+            $invoice = SubscriptionInvoice::where('id', $invoiceId)->lockForUpdate()->firstOrFail();
+
+            if ($invoice->status === 'Paid') {
+                return ['invoice' => $invoice, 'already_paid' => true];
+            }
+            if ($invoice->status === 'Cancelled') {
+                throw new \RuntimeException('لا يمكن تأكيد فاتورة تم إلغاؤها أو رفضها مسبقاً.');
+            }
+
+            $subscription = TeacherSubscription::with('plan')
+                ->where('id', $invoice->teacher_subscription_id)
+                ->lockForUpdate()
+                ->first();
+
+            $paymentMethod = $options['payment_method'] ?? 'bank_transfer';
+            $isNonCash = (bool) ($options['is_non_cash'] ?? ($paymentMethod === 'admin_activation'));
+            $isTest = (bool) ($options['is_test'] ?? false);
+            $receiptRef = isset($options['receipt_reference']) ? trim((string) $options['receipt_reference']) : null;
+            $notes = trim((string) ($options['notes'] ?? $invoice->notes ?? 'تأكيد سداد فاتورة اشتراك معلم'));
+
+            $paidPiasters = (int) ($invoice->due_amount_piasters > 0 ? $invoice->due_amount_piasters : $invoice->total_amount_piasters);
+            $paidEgp = self::piastersToEgp($paidPiasters);
+
+            $invUpdate = [
+                'paid_amount_piasters' => (int) $invoice->total_amount_piasters,
+                'due_amount_piasters' => 0,
+                'status' => 'Paid',
+                'confirmed_by' => $admin->id,
+                'paid_at' => Carbon::now(),
+                'notes' => $notes,
+            ];
+            if (Schema::hasColumn('subscription_invoices', 'payment_method')) {
+                $invUpdate['payment_method'] = $paymentMethod;
+                $invUpdate['is_non_cash'] = $isNonCash;
+                $invUpdate['is_test'] = $isTest;
+                $invUpdate['receipt_reference'] = $receiptRef;
+                $invUpdate['confirmed_by_name'] = $admin->name;
+            }
+            $invoice->update($invUpdate);
+
+            // Create SubscriptionPayment log
+            $pmtPayload = [
+                'teacher_subscription_id' => $invoice->teacher_subscription_id,
+                'amount' => $paidEgp,
+                'payment_status' => 'Paid',
+                'payment_date' => Carbon::now(),
+                'admin_id' => $admin->id,
+                'admin_name' => $admin->name,
+                'notes' => $notes . ($receiptRef ? " | إيصال: {$receiptRef}" : ''),
+            ];
+            if (Schema::hasColumn('subscription_payments', 'payment_method')) {
+                $pmtPayload['payment_method'] = $paymentMethod;
+                $pmtPayload['is_non_cash'] = $isNonCash;
+                $pmtPayload['is_test'] = $isTest;
+                $pmtPayload['receipt_reference'] = $receiptRef;
+            }
+            $subPayment = SubscriptionPayment::create($pmtPayload);
+
+            // Record authoritative money_ledger entry (idempotent by source_table/source_id)
+            if ($paidPiasters > 0) {
+                MoneyLedgerService::recordEvent([
+                    'event_type' => 'subscription_payment',
+                    'amount_paid_piasters' => $paidPiasters,
+                    'teacher_share_piasters' => 0,
+                    'platform_share_piasters' => $paidPiasters,
+                    'teacher_id' => $invoice->teacher_id,
+                    'subscription_payment_id' => $subPayment->id,
+                    'subscription_invoice_id' => $invoice->id,
+                    'payment_method' => $paymentMethod,
+                    'funding_source' => $isTest ? 'test' : ($isNonCash ? 'admin_credit' : 'cash_code'),
+                    'is_test' => $isTest,
+                    'is_void' => false,
+                    'source_table' => 'subscription_invoices',
+                    'source_id' => $invoice->id,
+                    'description' => $notes,
+                    'occurred_at' => Carbon::now(),
+                ]);
+            }
+
+            // Activate / extend subscription dates if renewal or subscription invoice
+            if ($subscription && in_array($invoice->kind, ['subscription', 'renewal'], true)) {
+                $days = ($invoice->cycle === 'annual') ? 365 : 30;
+                $today = Carbon::today();
+                $currentEnd = $subscription->end_date ? Carbon::parse($subscription->end_date) : $today;
+                if ($invoice->kind === 'renewal' && $currentEnd->isFuture()) {
+                    $subscription->end_date = $currentEnd->copy()->addDays($days)->toDateString();
+                } else {
+                    $subscription->start_date = $today->toDateString();
+                    $subscription->end_date = $today->copy()->addDays($days)->toDateString();
+                }
+                $subscription->status = 'Active';
+                $subscription->billing_cycle = $invoice->cycle;
+                $subscription->billing_period = $invoice->cycle;
+                $subscription->save();
+            }
+
+            return ['invoice' => $invoice->fresh(), 'payment' => $subPayment, 'already_paid' => false];
+        });
+    }
+
+    /**
+     * Reject / cancel a pending SubscriptionInvoice (Admin flow).
+     */
+    public static function rejectPendingInvoice(int $invoiceId, User $admin, string $reason): SubscriptionInvoice
+    {
+        return DB::transaction(function () use ($invoiceId, $admin, $reason) {
+            $invoice = SubscriptionInvoice::where('id', $invoiceId)->lockForUpdate()->firstOrFail();
+
+            if ($invoice->status === 'Paid') {
+                throw new \RuntimeException('لا يمكن رفض فاتورة تم تأكيد سدادها بالفعل.');
+            }
+
+            $update = [
+                'status' => 'Cancelled',
+                'confirmed_by' => $admin->id,
+                'notes' => trim(($invoice->notes ? $invoice->notes . ' | ' : '') . 'مرفوضة: ' . $reason),
+            ];
+            if (Schema::hasColumn('subscription_invoices', 'rejected_reason')) {
+                $update['rejected_reason'] = $reason;
+                $update['confirmed_by_name'] = $admin->name;
+            }
+            $invoice->update($update);
+
+            return $invoice->fresh();
+        });
     }
 
     /**

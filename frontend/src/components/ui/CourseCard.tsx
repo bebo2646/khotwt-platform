@@ -2,9 +2,9 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle, Clock, Calendar, Code, Monitor, Database, Atom, Globe, Megaphone, BookOpen } from 'lucide-react'
 import { getCourseDisplayPrice } from '../../utils/pricing'
-import { ensureHttps } from '../../utils/urls'
 import { useTaxonomyStore } from '../../store/taxonomyStore'
-import { toArabicNumerals, formatCurrencyEGP } from '../../utils/formatters'
+import { toArabicNumerals, formatCurrencyEGP, formatGradeName, formatSubjectName } from '../../utils/formatters'
+import { SafeCourseCover } from './MediaPlaceholders'
 
 interface CourseCardProps {
   id: number
@@ -86,7 +86,6 @@ export default function CourseCard({
   levelBadge,
   scheduleText,
 }: CourseCardProps) {
-  const [imgError, setImgError] = React.useState(false)
   const courseUrl = `/course/${slug || id}`
 
   const standardPricing = getCourseDisplayPrice({
@@ -109,11 +108,11 @@ export default function CourseCard({
   // Gradient styling based on subject or id
   const subKey = (subject || '').toLowerCase()
   const matchedTheme = SUBJECT_GRADIENTS[subKey] || DEFAULT_GRADIENTS[Math.abs(id || 0) % DEFAULT_GRADIENTS.length]
-  const CornerIcon = matchedTheme.icon
 
-  // Clean duration and badges
-  const computedDuration = durationText || (lessonsCount ? `${toArabicNumerals(lessonsCount)} محاضرة` : '٣ شهور')
-  const computedLevel = levelBadge || (grade ? (useTaxonomyStore.getState().getGradeName(grade) || grade) : 'للمبتدئين فقط')
+  // Clean Arabic subject, grade, and duration labels (never leak raw DB slugs)
+  const displaySubject = formatSubjectName(subject)
+  const computedDuration = durationText || (lessonsCount && lessonsCount > 0 ? `${toArabicNumerals(lessonsCount)} محاضرة` : (displaySubject || 'كورس أونلاين'))
+  const computedLevel = levelBadge || (grade ? (useTaxonomyStore.getState().getGradeName(grade) !== grade ? useTaxonomyStore.getState().getGradeName(grade) : formatGradeName(grade)) : (displaySubject || 'متاح الآن'))
 
   return (
     <div
@@ -121,29 +120,22 @@ export default function CourseCard({
       className="group relative rounded-[24px] bg-[var(--card-bg)] border border-[var(--border-color)] overflow-hidden shadow-[var(--card-shadow)] hover:-translate-y-1.5 hover:shadow-[var(--card-shadow-hover)] hover:border-[var(--primary-color)]/30 transition-all duration-300 flex flex-col justify-between h-full select-none"
       dir="rtl"
     >
-      {/* 1. Poster Area (Increased by ~30-33%: 165px -> 215px/220px with consistent 16:10 aspect ratio) */}
+      {/* 1. Poster Area (consistent 16:10 aspect ratio, zero CLS) */}
       <Link
         to={courseUrl}
         className="relative w-full h-[215px] sm:h-[220px] aspect-[16/10] overflow-hidden block shrink-0"
         style={{ background: matchedTheme.bg }}
       >
-        {/* Actual uploaded course thumbnail */}
-        {coverImage && !imgError && (
-          <img
-            src={ensureHttps(coverImage)}
-            alt={title}
-            className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-            onError={() => setImgError(true)}
-            loading="lazy"
-          />
-        )}
-
-        {/* Large semi-transparent corner SVG icon - fallback only when no cover image */}
-        {(!coverImage || imgError) && (
-          <div className="absolute -left-3 -bottom-3 text-white/10 pointer-events-none group-hover:scale-110 group-hover:text-white/15 transition-all duration-500">
-            <CornerIcon className="w-28 h-28 stroke-[1.5]" />
-          </div>
-        )}
+        <SafeCourseCover
+          src={coverImage}
+          title={title}
+          id={id}
+          subjectLabel={displaySubject}
+          width={640}
+          height={400}
+          className="absolute inset-0 w-full h-full"
+          imgClassName="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+        />
 
         {/* Top Right Duration Badge */}
         <div className="absolute top-3 right-3 px-3 py-1 bg-black/60 backdrop-blur-md rounded-full border border-white/10 text-[11px] font-bold text-[#eef0ff] flex items-center gap-1.5 z-10 shadow-sm">

@@ -90,6 +90,14 @@ interface DashboardStats {
   courses_count: number
   students_count: number
   active_students_count: number
+  free_vs_paid_students?: {
+    active_students: number
+    paid_students: number
+    free_only_students: number
+    student_cap: number
+  }
+  payable_balance?: number
+  non_cash_unpayable_earnings?: number
   total_revenue: string
   monthly_revenue: string
   course_sales: string
@@ -526,6 +534,16 @@ export default function Dashboard() {
                 <span className="text-xs text-slate-500 font-normal"> / {stats.students_count}</span>
               </div>
               <div className="text-[10px] text-slate-500 font-light">طالب مسجل (النشطين 30 يوم)</div>
+              {stats.free_vs_paid_students && (
+                <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    مدفوع: {stats.free_vs_paid_students.paid_students}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                    مجاني: {stats.free_vs_paid_students.free_only_students}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 

@@ -28,6 +28,7 @@ export interface UserProfile {
   category?: string
   academic_stage_id?: number | null
   academic_grade_id?: number | null
+  created_at?: string | null
 }
 
 interface AuthState {
@@ -72,14 +73,22 @@ export const useAuthStore = create<AuthState>((set) => {
     },
     logout: () => {
       const savedTheme = localStorage.getItem('theme')
+      const savedElmTheme = localStorage.getItem('elm_theme')
       const rememberedEmail = localStorage.getItem('elm_remembered_email')
+      const rememberedIdentifier = localStorage.getItem('elm_remembered_identifier')
       localStorage.clear()
       sessionStorage.clear()
       if (savedTheme) {
         localStorage.setItem('theme', savedTheme)
       }
+      if (savedElmTheme) {
+        localStorage.setItem('elm_theme', savedElmTheme)
+      }
       if (rememberedEmail) {
         localStorage.setItem('elm_remembered_email', rememberedEmail)
+      }
+      if (rememberedIdentifier) {
+        localStorage.setItem('elm_remembered_identifier', rememberedIdentifier)
       }
       set({ user: null, token: null, isLoggedIn: false })
     },

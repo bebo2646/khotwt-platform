@@ -1,48 +1,41 @@
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const http = require('http');
+const {
+  HOST,
+  API_URL,
+  fetchJSON,
+  isIncompleteOrTestCourse,
+  isIncompleteOrTestTeacher,
+  toLastMod,
+} = require('./seo-helpers.cjs');
 
-const HOST = process.env.VITE_SITE_URL || 'https://khotwtak.com';
-const API_URL = process.env.VITE_API_URL || process.env.API_URL || 'https://khotwt-platform-production.up.railway.app/api';
-
-function fetchJSON(url) {
-  return new Promise((resolve, reject) => {
-    const client = url.startsWith('https') ? https : http;
-    client.get(url, (res) => {
-      if (res.statusCode !== 200) {
-        reject(new Error(`API HTTP ${res.statusCode} (${url})`));
-        return;
-      }
-      let data = '';
-      res.on('data', (chunk) => data += chunk);
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(data));
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }).on('error', (err) => reject(err));
-  });
+async function fetchWithFallback(endpoint) {
+  try {
+    return await fetchJSON(`http://127.0.0.1:8000/api${endpoint}`, 3000);
+  } catch {
+    return await fetchJSON(`${API_URL}${endpoint}`, 15000);
+  }
 }
 
 async function generate() {
-  console.log('[Sitemap Generator] Starting sitemap generation...');
+  console.log(`[Sitemap Generator] Starting sitemap & robots generation for ${HOST}...`);
+  const today = toLastMod();
 
-  // Only real, non-duplicate, canonical public pages
   const staticPages = [
-    { loc: '', changefreq: 'daily', priority: '1.0' },
-    { loc: '/courses', changefreq: 'daily', priority: '0.9' },
-    { loc: '/teachers', changefreq: 'daily', priority: '0.9' },
-    { loc: '/monthly-exams', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/departments', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/chemistry', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/physics', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/arabic', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/grade-1-secondary', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/grade-2-secondary', changefreq: 'weekly', priority: '0.8' },
-    { loc: '/grade-3-secondary', changefreq: 'weekly', priority: '0.8' },
+    { loc: '/', changefreq: 'daily', priority: '1.0', lastmod: today },
+    { loc: '/courses', changefreq: 'daily', priority: '0.9', lastmod: today },
+    { loc: '/teachers', changefreq: 'daily', priority: '0.9', lastmod: today },
+    { loc: '/departments', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/monthly-exams', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/teacher', changefreq: 'weekly', priority: '0.7', lastmod: today },
+    { loc: '/login', changefreq: 'monthly', priority: '0.6', lastmod: today },
+    { loc: '/register', changefreq: 'monthly', priority: '0.6', lastmod: today },
+    { loc: '/chemistry', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/physics', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/arabic', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/grade-1-secondary', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/grade-2-secondary', changefreq: 'weekly', priority: '0.8', lastmod: today },
+    { loc: '/grade-3-secondary', changefreq: 'weekly', priority: '0.8', lastmod: today },
   ];
 
   const publicDir = path.join(__dirname, '../public');
@@ -50,65 +43,79 @@ async function generate() {
     fs.mkdirSync(publicDir, { recursive: true });
   }
 
-
-  // Fetch teachers
   let teacherList = [];
   try {
-    let responseData = null;
-    try {
-      responseData = await fetchJSON('http://127.0.0.1:8000/api/teachers');
-    } catch (e) {
-      responseData = await fetchJSON(`${API_URL}/teachers`);
-    }
+    const responseData = await fetchWithFallback('/teachers');
     teacherList = Array.isArray(responseData) ? responseData : (responseData?.teachers || []);
     console.log(`[Sitemap Generator] Fetched ${teacherList.length} teachers.`);
   } catch (err) {
-    console.warn('[Sitemap Generator] Failed to fetch teachers from API. Error:', err.message);
+    console.warn('[Sitemap Generator] Failed to fetch teachers from API:', err.message);
   }
 
-  // Fetch courses
   let courseList = [];
   try {
-    let responseData = null;
-    try {
-      responseData = await fetchJSON('http://127.0.0.1:8000/api/courses');
-    } catch (e) {
-      responseData = await fetchJSON(`${API_URL}/courses`);
-    }
+    const responseData = await fetchWithFallback('/courses');
     courseList = Array.isArray(responseData) ? responseData : (responseData?.courses || []);
     console.log(`[Sitemap Generator] Fetched ${courseList.length} courses.`);
   } catch (err) {
-    console.warn('[Sitemap Generator] Failed to fetch courses from API. Error:', err.message);
+    console.warn('[Sitemap Generator] Failed to fetch courses from API:', err.message);
   }
 
-  // 1. Generate main sitemap.xml (All canonical public URLs: static + teachers + courses)
+  let departmentList = [];
+  try {
+    const responseData = await fetchWithFallback('/departments');
+    departmentList = Array.isArray(responseData) ? responseData : (responseData?.departments || []);
+    console.log(`[Sitemap Generator] Fetched ${departmentList.length} departments.`);
+  } catch (err) {
+    console.warn('[Sitemap Generator] Failed to fetch departments from API:', err.message);
+  }
+
+  const indexableTeachers = teacherList.filter((t) => !isIncompleteOrTestTeacher(t));
+  const indexableCourses = courseList.filter((c) => !isIncompleteOrTestCourse(c));
+  const activeDepartments = departmentList.filter((d) => d && d.slug && d.is_active !== false);
+
+  console.log(
+    `[Sitemap Generator] Indexable items -> ${indexableTeachers.length}/${teacherList.length} teachers, ${indexableCourses.length}/${courseList.length} courses, ${activeDepartments.length} departments.`
+  );
+
+  const buildUrlBlock = (loc, lastmod, changefreq, priority) =>
+    '  <url>\n' +
+    `    <loc>${loc}</loc>\n` +
+    `    <lastmod>${lastmod}</lastmod>\n` +
+    `    <changefreq>${changefreq}</changefreq>\n` +
+    `    <priority>${priority}</priority>\n` +
+    '  </url>\n';
+
   let mainXml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   mainXml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
+
   staticPages.forEach((page) => {
-    mainXml += '  <url>\n';
-    mainXml += `    <loc>${HOST}${page.loc}</loc>\n`;
-    mainXml += `    <changefreq>${page.changefreq}</changefreq>\n`;
-    mainXml += `    <priority>${page.priority}</priority>\n`;
-    mainXml += '  </url>\n';
+    const fullLoc = page.loc === '/' ? `${HOST}/` : `${HOST}${page.loc}`;
+    mainXml += buildUrlBlock(fullLoc, page.lastmod, page.changefreq, page.priority);
+  });
+
+  activeDepartments.forEach((dept) => {
+    const loc = `${HOST}/departments/${encodeURIComponent(String(dept.slug))}`;
+    mainXml += buildUrlBlock(loc, toLastMod(dept.updated_at), 'weekly', '0.75');
   });
 
   const seenTeacherSlugs = new Set();
   let teachersXml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   teachersXml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
 
-  teacherList.forEach((t) => {
+  indexableTeachers.forEach((t) => {
     const slug = t.slug || t.id;
     if (!slug || seenTeacherSlugs.has(String(slug))) return;
     seenTeacherSlugs.add(String(slug));
 
-    const urlEntry = '  <url>\n' +
-      `    <loc>${HOST}/teacher/${encodeURIComponent(String(slug))}</loc>\n` +
-      '    <changefreq>weekly</changefreq>\n' +
-      '    <priority>0.85</priority>\n' +
-      '  </url>\n';
-
-    teachersXml += urlEntry;
-    mainXml += urlEntry;
+    const entry = buildUrlBlock(
+      `${HOST}/teacher/${encodeURIComponent(String(slug))}`,
+      toLastMod(t.updated_at),
+      'weekly',
+      '0.85'
+    );
+    teachersXml += entry;
+    mainXml += entry;
   });
   teachersXml += '</urlset>\n';
 
@@ -116,28 +123,86 @@ async function generate() {
   let coursesXml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   coursesXml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
 
-  courseList.forEach((c) => {
+  indexableCourses.forEach((c) => {
     const slug = c.slug || c.id;
     if (!slug || seenCourseSlugs.has(String(slug))) return;
     seenCourseSlugs.add(String(slug));
 
-    const urlEntry = '  <url>\n' +
-      `    <loc>${HOST}/course/${encodeURIComponent(String(slug))}</loc>\n` +
-      '    <changefreq>weekly</changefreq>\n' +
-      '    <priority>0.85</priority>\n' +
-      '  </url>\n';
-
-    coursesXml += urlEntry;
-    mainXml += urlEntry;
+    const entry = buildUrlBlock(
+      `${HOST}/course/${encodeURIComponent(String(slug))}`,
+      toLastMod(c.updated_at),
+      'weekly',
+      '0.85'
+    );
+    coursesXml += entry;
+    mainXml += entry;
   });
   coursesXml += '</urlset>\n';
   mainXml += '</urlset>\n';
 
-  fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), mainXml);
-  fs.writeFileSync(path.join(publicDir, 'sitemap-teachers.xml'), teachersXml);
-  fs.writeFileSync(path.join(publicDir, 'sitemap-courses.xml'), coursesXml);
+  fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), mainXml, 'utf8');
+  fs.writeFileSync(path.join(publicDir, 'sitemap-teachers.xml'), teachersXml, 'utf8');
+  fs.writeFileSync(path.join(publicDir, 'sitemap-courses.xml'), coursesXml, 'utf8');
 
-  console.log('[Sitemap Generator] Generated sitemap.xml, sitemap-teachers.xml, and sitemap-courses.xml successfully!');
+  // Keep robots.txt synced with HOST single source of truth
+  const robotsTxt = [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /courses',
+    'Allow: /course/*',
+    'Allow: /teachers',
+    'Allow: /teacher',
+    'Allow: /teacher/*',
+    'Allow: /departments',
+    'Allow: /departments/*',
+    'Allow: /monthly-exams',
+    'Allow: /login',
+    'Allow: /register',
+    'Allow: /chemistry',
+    'Allow: /physics',
+    'Allow: /arabic',
+    'Allow: /grade-1-secondary',
+    'Allow: /grade-2-secondary',
+    'Allow: /grade-3-secondary',
+    'Allow: /assets/*',
+    '',
+    '# Disallow private, authenticated, and utility routes',
+    'Disallow: /admin/',
+    'Disallow: /admin/*',
+    'Disallow: /student/',
+    'Disallow: /student/*',
+    'Disallow: /teacher/dashboard',
+    'Disallow: /teacher/dashboard/*',
+    'Disallow: /teacher/subscription',
+    'Disallow: /teacher/plans',
+    'Disallow: /teacher/courses',
+    'Disallow: /teacher/bundles',
+    'Disallow: /teacher/students',
+    'Disallow: /teacher/exams',
+    'Disallow: /teacher/revenue',
+    'Disallow: /teacher/monthly-exams',
+    'Disallow: /teacher/videos',
+    'Disallow: /monthly-exams/*/player',
+    'Disallow: /monthly-exams/*/results',
+    'Disallow: /connect-telegram',
+    'Disallow: /change-password',
+    'Disallow: /forgot-password',
+    'Disallow: /reset-password',
+    'Disallow: /pending-approval',
+    'Disallow: /rejected-account',
+    'Disallow: /maintenance',
+    'Disallow: /api/',
+    'Disallow: /api/*',
+    '',
+    `Sitemap: ${HOST}/sitemap.xml`,
+    `Sitemap: ${HOST}/sitemap-teachers.xml`,
+    `Sitemap: ${HOST}/sitemap-courses.xml`,
+    '',
+  ].join('\n');
+
+  fs.writeFileSync(path.join(publicDir, 'robots.txt'), robotsTxt, 'utf8');
+
+  console.log('[Sitemap Generator] Generated sitemap.xml, sitemap-teachers.xml, sitemap-courses.xml, and robots.txt successfully!');
 }
 
 generate().catch((err) => {

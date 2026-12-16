@@ -1,5 +1,5 @@
 import React from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import API from '../services/api'
 import { useAuthStore } from '../store/authStore'
@@ -23,6 +23,7 @@ import {
   EyeOff 
 } from 'lucide-react'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import { useModalStore } from '../store/modalStore'
 import { useTaxonomyStore } from '../store/taxonomyStore'
 import { useSubmitGuard } from '../hooks/useSubmitGuard'
@@ -56,6 +57,7 @@ const normalizePhone = (num: string): string => {
 
 export default function Register() {
   const navigate = useNavigate()
+  const location = useLocation()
   const loginUser = useAuthStore((state) => state.login)
   const { stages, grades, fetchTaxonomy } = useTaxonomyStore()
   const [apiError, setApiError] = React.useState<string | null>(null)
@@ -155,7 +157,14 @@ export default function Register() {
         }
 
         loginUser(registeredUser, token, session_token)
-        navigate('/connect-telegram?new_account=true', { replace: true })
+        useModalStore.getState().showToast('تم إنشاء حسابك بنجاح! مرحباً بك في منصة خطوتك.', 'success')
+        const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname
+        const isSafeFrom = Boolean(
+          fromPath &&
+          fromPath.startsWith('/') &&
+          !['/login', '/register', '/connect-telegram', '/maintenance'].includes(fromPath)
+        )
+        navigate(isSafeFrom && fromPath ? fromPath : '/student/dashboard', { replace: true })
       } catch (err: any) {
         console.error(err)
         if (err.response && err.response.data && err.response.data.message) {
@@ -171,11 +180,11 @@ export default function Register() {
   }
 
   return (
-    <div className="w-full text-[var(--text-color)] relative py-6 sm:py-10 transition-colors duration-200" dir="rtl">
+    <div className="w-full text-[var(--text-color)] relative py-4 sm:py-8 transition-colors duration-200" dir="rtl">
       <SEO 
         title="إنشاء حساب جديد | منصة خطوتك"
-        description="سجل حساب طالب جديد في منصة خطوتك التعليمية لتتمكن من الاشتراك في الكورسات وحل الاختبارات ومتابعة دراستك مباشرة."
-        keywords="إنشاء حساب, تسجيل حساب طالب, منصة خطوتك تسجيل, حساب جديد خطوتك"
+        description="أنشئ حساب طالب جديد في منصة خطوتك التعليمية للوصول إلى الكورسات المسجلة والامتحانات الشهرية ومتابعة دروسك بسهولة."
+        canonicalUrl={`${SITE_URL}/register`}
       />
 
       {/* Main 1180px Container Aligned with Floating Navbar */}
@@ -293,13 +302,13 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type="text"
-                      placeholder="مثال: أحمد علي..."
+                      placeholder="مثال: أحمد علي"
                       {...register('name', { required: 'الاسم بالكامل مطلوب لإنشاء الحساب.' })}
-                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                      className={`auth-input w-full py-3 ps-3.5 pe-10 text-sm ${
                         errors.name ? 'is-error' : ''
                       }`}
                     />
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+                    <User className="absolute end-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.name && (
                     <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.name.message}</p>
@@ -312,6 +321,8 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type="email"
+                      dir="ltr"
+                      autoComplete="email"
                       placeholder="student@example.com"
                       {...register('email', { 
                         required: 'البريد الإلكتروني مطلوب للتوثيق.', 
@@ -320,11 +331,11 @@ export default function Register() {
                           message: 'البريد الإلكتروني المدخل غير صالح.'
                         }
                       })}
-                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm text-right placeholder:text-right ${
                         errors.email ? 'is-error' : ''
                       }`}
                     />
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+                    <Mail className="absolute end-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.email && (
                     <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.email.message}</p>
@@ -342,6 +353,9 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type="tel"
+                      dir="ltr"
+                      inputMode="tel"
+                      autoComplete="tel"
                       placeholder="010XXXXXXXX"
                       {...register('phone', { 
                         required: 'رقم هاتف الطالب مطلوب.',
@@ -358,11 +372,11 @@ export default function Register() {
                           return true
                         }
                       })}
-                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm text-right placeholder:text-right ${
                         errors.phone ? 'is-error' : ''
                       }`}
                     />
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+                    <Phone className="absolute end-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.phone && (
                     <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.phone.message}</p>
@@ -375,6 +389,8 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type="tel"
+                      dir="ltr"
+                      inputMode="tel"
                       placeholder="011XXXXXXXX"
                       {...register('parent_phone', { 
                         required: 'رقم هاتف ولي الأمر مطلوب للمتابعة الأكاديمية.',
@@ -391,11 +407,11 @@ export default function Register() {
                           return true
                         }
                       })}
-                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                      className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm text-right placeholder:text-right ${
                         errors.parent_phone ? 'is-error' : ''
                       }`}
                     />
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+                    <Phone className="absolute end-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                   </div>
                   {errors.parent_phone && (
                     <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.parent_phone.message}</p>

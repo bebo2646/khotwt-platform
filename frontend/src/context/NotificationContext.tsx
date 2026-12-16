@@ -76,14 +76,36 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         API.get('/notifications/unread-count'),
         API.get('/notifications')
       ])
-      setUnreadCount(countRes.data.unread_count || 0)
       const fetchedNotifs = Array.isArray(notifRes.data) ? notifRes.data : []
       
-      // Filter out duplicate IDs
-      const uniqueFetched = fetchedNotifs.filter(
-        (value: Notification, index: number, self: Notification[]) => 
-          self.findIndex(t => t.id === value.id) === index
-      )
+      // Filter out duplicate IDs and pre-registration broadcast notifications (defense in depth)
+      const userCreatedMs = user?.created_at ? Date.parse(user.created_at) : NaN
+      const isBroadcastType = (type: string) =>
+        type === 'all' || type === 'students' || type === 'teachers' || type === 'admin'
+
+      const uniqueFetched = fetchedNotifs.filter((value: Notification, index: number, self: Notification[]) => {
+        if (self.findIndex(t => t.id === value.id) !== index) return false
+        if (
+          Number.isFinite(userCreatedMs) &&
+          isBroadcastType(value.recipient_type) &&
+          !value.recipient_id &&
+          value.created_at
+        ) {
+          const notifMs = Date.parse(value.created_at)
+          if (Number.isFinite(notifMs) && notifMs < userCreatedMs - 5000) {
+            return false
+          }
+        }
+        return true
+      })
+
+      const excludedPreRegCount = fetchedNotifs.length - uniqueFetched.length
+      const serverUnread = Number(countRes.data?.unread_count || 0)
+      const safeUnread = excludedPreRegCount > 0
+        ? uniqueFetched.filter((n: Notification) => !n.is_read).length
+        : serverUnread
+      setUnreadCount(safeUnread)
+
       if (import.meta.env.DEV) {
         console.log('[Notifications Response]:', uniqueFetched)
       }

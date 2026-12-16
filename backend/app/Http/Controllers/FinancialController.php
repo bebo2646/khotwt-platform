@@ -432,6 +432,32 @@ class FinancialController extends Controller
         $duplicatePaymentAlerts = [];
         $duplicateWalletAlerts = [];
 
+        // Funding source attribution for filtered period (cash/code vs non-cash admin credits vs free)
+        $reconciliationSvc = new \App\Services\FinancialReconciliationService();
+        $allContentForFunding = MoneyLedger::whereIn('event_type', MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->orderBy('occurred_at')
+            ->orderBy('id')
+            ->get();
+        $fullFundingMap = $reconciliationSvc->analyzeFundingSources($allContentForFunding)['row_funding'];
+        $filteredIds = (clone $filteredLedger)->pluck('money_ledger.id');
+        $periodCashP = 0;
+        $periodNonCashP = 0;
+        $periodUnknownP = 0;
+        $periodFreeCount = 0;
+        $periodPaidCount = 0;
+        foreach ($filteredIds as $lid) {
+            $meta = $fullFundingMap[$lid] ?? null;
+            if (!$meta) continue;
+            if (!empty($meta['is_free'])) {
+                $periodFreeCount++;
+            } else {
+                $periodPaidCount++;
+                $periodCashP += (int) ($meta['cash_piasters'] ?? 0);
+                $periodNonCashP += (int) ($meta['non_cash_piasters'] ?? 0);
+                $periodUnknownP += (int) ($meta['unknown_piasters'] ?? 0);
+            }
+        }
+
         return response()->json([
             'summary' => [
                 'today' => $todayRevenue,
@@ -451,6 +477,11 @@ class FinancialController extends Controller
                 'average_commission_percentage' => $totalRevenue > 0 ? round(($totalPlatformEarnings / $totalRevenue) * 100, 2) : 0.00,
                 'pending_withdrawals' => $pendingWithdrawals,
                 'completed_withdrawals' => $completedWithdrawals,
+                'paid_sales_count' => $periodPaidCount,
+                'free_enrollments_count' => $periodFreeCount,
+                'cash_revenue' => round($periodCashP / 100, 2),
+                'non_cash_admin_credit_revenue' => round($periodNonCashP / 100, 2),
+                'unknown_funding_revenue' => round($periodUnknownP / 100, 2),
             ],
             'charts' => [
                 'daily_revenue' => $salesByDay,
@@ -699,7 +730,9 @@ class FinancialController extends Controller
                 teacher_id,
                 SUM(amount_paid) as total_revenue,
                 SUM(teacher_share) as total_teacher_share,
-                COUNT(*) as sales_count,
+                SUM(platform_share) as total_platform_share,
+                SUM(CASE WHEN amount_paid_piasters > 0 THEN 1 ELSE 0 END) as sales_count,
+                SUM(CASE WHEN amount_paid_piasters = 0 THEN 1 ELSE 0 END) as free_enrollments_count,
                 SUM(CASE WHEN DATE(occurred_at) = '{$today->toDateString()}' THEN amount_paid ELSE 0 END) as today_revenue,
                 SUM(CASE WHEN occurred_at >= '{$startOfWeek->toDateTimeString()}' THEN amount_paid ELSE 0 END) as week_revenue,
                 SUM(CASE WHEN occurred_at >= '{$startOfMonth->toDateTimeString()}' THEN amount_paid ELSE 0 END) as month_revenue,
@@ -807,9 +840,11 @@ class FinancialController extends Controller
 
             $totalRev = $stats ? (float) $stats->total_revenue : 0.00;
             $totalTeacherShare = $stats ? (float) $stats->total_teacher_share : 0.00;
+            $totalPlatformShare = $stats ? (float) $stats->total_platform_share : 0.00;
             $completedPaid = $payouts ? (float) $payouts->completed_payouts : 0.00;
             $availableDue = max(0.00, round($totalTeacherShare - $completedPaid, 2));
             $salesCnt = $stats ? (int) $stats->sales_count : 0;
+            $freeEnrollmentsCnt = $stats ? (int) $stats->free_enrollments_count : 0;
 
             return [
                 'teacher' => [
@@ -818,11 +853,14 @@ class FinancialController extends Controller
                     'subject' => $teacher->subject ?: 'N/A',
                 ],
                 'total_revenue' => $totalRev,
+                'teacher_share' => $totalTeacherShare,
+                'platform_share' => $totalPlatformShare,
                 'today_revenue' => $stats ? (float) $stats->today_revenue : 0.00,
                 'week_revenue' => $stats ? (float) $stats->week_revenue : 0.00,
                 'month_revenue' => $stats ? (float) $stats->month_revenue : 0.00,
                 'year_revenue' => $stats ? (float) $stats->year_revenue : 0.00,
                 'sales_count' => $salesCnt,
+                'free_enrollments_count' => $freeEnrollmentsCnt,
                 'avg_order_value' => $salesCnt > 0 ? round($totalRev / $salesCnt, 2) : 0.00,
                 'top_selling_products' => $topProduct !== 'N/A' ? "{$topProduct} ({$maxSales} sales)" : 'N/A',
                 'pending_payouts' => $availableDue,

@@ -1,8 +1,8 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
-import { ensureHttps } from '../../utils/urls'
-import { formatCurrencyEGP } from '../../utils/formatters'
+import { formatCurrencyEGP, formatSubjectName } from '../../utils/formatters'
+import { SafeAvatar, SafeCourseCover } from './MediaPlaceholders'
 
 interface PackageCardProps {
   id: number
@@ -48,23 +48,30 @@ export default function PackageCard({
   packageThumbnail,
   coverImage,
 }: PackageCardProps) {
-  const displaySubject = SUBJECTS_TRANSLATION[courseSubject] || courseSubject
+  const displaySubject = formatSubjectName(courseSubject)
   const formattedPrice = formatCurrencyEGP(price, { freeLabel: 'مجاني' })
 
   return (
     <div className="relative group bg-brand-card border border-border-color rounded-3xl overflow-hidden shadow-md hover:shadow-lg dark:hover:shadow-[0_0_30px_rgba(34,197,94,0.15)] hover:border-brand-primary/40 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between h-full text-right">
       {/* Thumbnail area */}
       <div className="aspect-video w-full bg-brand-surface relative overflow-hidden">
-        <img 
-          src={ensureHttps(packageThumbnail) || ensureHttps(coverImage) || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'} 
-          alt={title} 
-          className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500" 
+        <SafeCourseCover
+          src={packageThumbnail || coverImage}
+          title={title}
+          id={id}
+          subjectLabel={displaySubject}
+          width={640}
+          height={360}
+          className="w-full h-full"
+          imgClassName="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
         />
         
         {/* Subject Overlay Badge */}
-        <div className="absolute top-3 right-3 px-3 py-1 bg-black/80 text-white rounded-full text-[10px] font-black tracking-wide border border-white/10">
-          {displaySubject}
-        </div>
+        {displaySubject && (
+          <div className="absolute top-3 right-3 px-3 py-1 bg-black/80 text-white rounded-full text-[10px] font-black tracking-wide border border-white/10">
+            {displaySubject}
+          </div>
+        )}
 
         {/* Package Label Overlay */}
         <div className="absolute top-3 left-3 px-3 py-1 bg-amber-500/90 text-black rounded-full text-[10px] font-black shadow-md">
@@ -77,13 +84,15 @@ export default function PackageCard({
         <div className="space-y-3">
           {/* Teacher Details */}
           <div className="flex items-center gap-2.5">
-            <div className="h-7 w-7 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center text-xs font-black text-brand-primary overflow-hidden shrink-0">
-              {teacherAvatar ? (
-                <img src={ensureHttps(teacherAvatar)} alt={teacherName} className="object-cover w-full h-full" />
-              ) : (
-                teacherName.charAt(0)
-              )}
-            </div>
+            <SafeAvatar
+              src={teacherAvatar}
+              name={teacherName}
+              id={id}
+              width={28}
+              height={28}
+              className="h-7 w-7 rounded-full border border-brand-primary/20"
+              textClassName="text-xs"
+            />
             <span className="text-xs text-text-secondary font-bold hover:text-brand-primary transition-colors">{teacherName}</span>
           </div>
 

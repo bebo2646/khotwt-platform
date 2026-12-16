@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { useTaxonomyStore } from '../../store/taxonomyStore'
 import TelegramLinkCard from '../../components/TelegramLinkCard'
+import { SafeCourseCover } from '../../components/ui/MediaPlaceholders'
 
 interface CourseProgress {
   id: number
@@ -443,10 +444,14 @@ export default function ProfileDashboard() {
                 >
                   <div className="bg-brand-card border border-[var(--border-color)] rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-4 hover:border-brand-primary/25 transition-all h-full">
                     <div className="w-full sm:w-28 h-20 bg-slate-800 rounded-xl overflow-hidden shrink-0">
-                      <img 
-                        src={course.cover_image || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'} 
-                        alt={course.title}
-                        className="w-full h-full object-cover"
+                      <SafeCourseCover
+                        src={course.cover_image}
+                        title={course.title}
+                        id={course.id}
+                        width={224}
+                        height={160}
+                        className="w-full h-full"
+                        imgClassName="w-full h-full object-cover"
                       />
                     </div>
                     <div className="flex-grow space-y-3 w-full">

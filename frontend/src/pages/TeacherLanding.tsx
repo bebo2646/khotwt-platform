@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import API from '../services/api'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import { useAuthStore } from '../store/authStore'
 import { formatNumberWestern } from '../utils/formatters'
 import { postApprovalPath } from '../utils/teacherRouting'
@@ -198,12 +199,13 @@ export default function TeacherLanding() {
 
   return (
     <div
-      className="w-full max-w-full overflow-x-hidden bg-[var(--bg-color)] text-[var(--text-color)] text-right font-sans pb-20 space-y-16 sm:space-y-24"
+      className="w-full max-w-full overflow-x-clip bg-[var(--bg-color)] text-[var(--text-color)] text-right font-sans pb-20 space-y-16 sm:space-y-24"
       dir="rtl"
     >
       <SEO
-        title="للمعلمين | ابدأ التدريس على منصة خطوتك"
-        description="انضم كمعلم على خطوتك: كورساتك، امتحاناتك الشهرية، طلابك، وأرباحك في مكان واحد داخل منصة خطوتك."
+        title="انضم كمعلم | منصة خطوتك"
+        description="ابدأ التدريس على منصة خطوتك: استضافة فيديو محمية عبر Bunny Stream، امتحانات شهرية بتصحيح فوري، وإدارة طلابك وأرباحك من لوحة واحدة."
+        canonicalUrl={`${SITE_URL}/teacher`}
       />
 
       {/* =====================================================================

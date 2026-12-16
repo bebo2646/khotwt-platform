@@ -1,4 +1,10 @@
 import { useEffect } from 'react'
+import {
+  BRAND_FULL_AR,
+  DEFAULT_OG_IMAGE,
+  SITE_URL,
+  toAbsoluteUrl,
+} from '../config/site'
 
 interface SEOProps {
   title: string
@@ -24,8 +30,13 @@ export default function SEO({
   themeColor = '#6D5DFC',
 }: SEOProps) {
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('lang', 'ar')
+      document.documentElement.setAttribute('dir', 'rtl')
+    }
+
     // 1. Title
-    const brandSuffix = ' | منصة خطوتك'
+    const brandSuffix = ` | ${BRAND_FULL_AR}`
     const fullTitle = title.includes('خطوتك') ? title : `${title}${brandSuffix}`
     document.title = fullTitle
 
@@ -56,34 +67,42 @@ export default function SEO({
       }
     }
 
-    // 2. Description
-    const finalDesc = description || 'خطوتك هي أول خطوة نحو النجاح، منصة تعليمية حديثة توفر محاضرات تفاعلية واختبارات ومتابعة مستمرة للطلاب في جميع المراحل الثانوية.'
+    // 2. Description (fallback never copies homepage verbatim if page omits it)
+    const finalDesc =
+      description ||
+      'منصة خطوتك التعليمية في مصر: كورسات مسجلة عالية الجودة، اختبارات دورية بتصحيح فوري، ونخبة من المعلمين لطلاب الإعدادية والثانوية.'
     setMetaTag('description', finalDesc)
     setMetaTag('og:description', finalDesc, true)
     setMetaTag('twitter:description', finalDesc)
 
-    // 3. Keywords
-    const finalKeywords = keywords || 'خطوتك, منصة خطوتك, منصة تعليمية, كيمياء ثانوية عامة, فيزياء ثانوية عامة, كورسات اونلاين'
-    setMetaTag('keywords', finalKeywords)
+    // 3. Keywords (only when explicitly supplied)
+    if (keywords) {
+      setMetaTag('keywords', keywords)
+    }
 
-    // 4. Open Graph & Twitter Title
+    // 4. Open Graph & Twitter Title / Locale / Site Name
     setMetaTag('og:title', fullTitle, true)
     setMetaTag('twitter:title', fullTitle)
+    setMetaTag('og:locale', 'ar_EG', true)
+    setMetaTag('og:site_name', BRAND_FULL_AR, true)
 
-    // 5. Image
-    const finalImg = ogImage || '/og-image.jpg'
-    const absoluteImgUrl = finalImg.startsWith('http') ? finalImg : `${window.location.origin}${finalImg}`
+    // 5. Image (always absolute URL)
+    const absoluteImgUrl = ogImage ? toAbsoluteUrl(ogImage) : DEFAULT_OG_IMAGE
     setMetaTag('og:image', absoluteImgUrl, true)
     setMetaTag('twitter:image', absoluteImgUrl)
 
     // 6. Type
     setMetaTag('og:type', ogType, true)
 
-    // 7. URL
-    const cleanCurrentUrl = typeof window !== 'undefined' 
-      ? `${window.location.origin}${window.location.pathname}` 
-      : 'https://khotwtak.com'
-    const finalUrl = canonicalUrl || cleanCurrentUrl
+    // 7. Canonical & OG URL (always derived from SITE_URL single source of truth)
+    const currentPath =
+      typeof window !== 'undefined' ? window.location.pathname : '/'
+    const normalizedPath = currentPath === '/' ? '/' : currentPath.replace(/\/+$/, '')
+    const finalUrl = canonicalUrl
+      ? toAbsoluteUrl(canonicalUrl)
+      : normalizedPath === '/'
+        ? `${SITE_URL}/`
+        : `${SITE_URL}${normalizedPath}`
     setMetaTag('og:url', finalUrl, true)
     setCanonicalLink(finalUrl)
 
@@ -108,14 +127,11 @@ export default function SEO({
         document.head.appendChild(script)
       }
       script.textContent = JSON.stringify(schema)
-    } else {
-      if (script) {
-        script.remove()
-      }
+    } else if (script) {
+      script.remove()
     }
 
     return () => {
-      // Clean up dynamic schema script on unmount
       const existingScript = document.head.querySelector('script[data-schema="seo"]')
       if (existingScript) {
         existingScript.remove()

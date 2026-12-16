@@ -3986,28 +3986,81 @@ class StudentController extends Controller
     {
         $user = $request->user();
         $validated = $request->validate([
+            'stage' => 'nullable|string|max:100',
+            'stage_id' => 'nullable|integer',
             'grade' => 'required|string|max:100',
         ], [
             'grade.required' => 'يرجى اختيار الصف أو المرحلة الدراسية.',
         ]);
 
         $gradeSlug = trim($validated['grade']);
-        $user->grades = [$gradeSlug];
-        $user->save();
+        $requestedStageSlug = isset($validated['stage']) ? trim((string) $validated['stage']) : null;
+        $requestedStageId = isset($validated['stage_id']) ? (int) $validated['stage_id'] : null;
 
+        // Validate against academic_grades / academic_stages single source of truth when populated
+        $hasTaxonomy = \App\Models\AcademicGrade::query()->exists();
         $gradeModel = \App\Models\AcademicGrade::with('stage')->where('slug', $gradeSlug)->first();
         $stageModel = $gradeModel ? $gradeModel->stage : null;
+
+        if ($hasTaxonomy) {
+            if (!$gradeModel || !$gradeModel->is_active) {
+                return response()->json([
+                    'message' => 'الصف الدراسي المختار غير موجود أو غير مفعّل حالياً.',
+                    'errors' => ['grade' => ['الصف الدراسي المختار غير موجود أو غير مفعّل حالياً.']],
+                ], 422);
+            }
+
+            if ($requestedStageId !== null && (int) $gradeModel->stage_id !== $requestedStageId) {
+                return response()->json([
+                    'message' => 'الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.',
+                    'errors' => ['grade' => ['الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.']],
+                ], 422);
+            }
+
+            if ($requestedStageSlug !== null && $requestedStageSlug !== '') {
+                $requestedStage = \App\Models\AcademicStage::where('slug', $requestedStageSlug)->first();
+                if (!$requestedStage || (int) $gradeModel->stage_id !== (int) $requestedStage->id) {
+                    return response()->json([
+                        'message' => 'الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.',
+                        'errors' => ['stage' => ['الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.']],
+                    ], 422);
+                }
+            }
+        } elseif ($requestedStageSlug !== null && $requestedStageSlug !== '') {
+            // Canonical fallback validation when taxonomy table is empty
+            $expectedStage = $this->resolveCanonicalStageSlug($gradeSlug);
+            if ($expectedStage && $expectedStage !== strtolower($requestedStageSlug)) {
+                return response()->json([
+                    'message' => 'الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.',
+                    'errors' => ['grade' => ['الصف الدراسي المختار لا ينتمي إلى المرحلة الدراسية المحددة.']],
+                ], 422);
+            }
+        }
+
+        $isUniversity = $stageModel
+            ? ($stageModel->sector === 'university' || in_array($stageModel->slug, ['university', 'faclty'], true))
+            : in_array($this->resolveCanonicalStageSlug($gradeSlug), ['university', 'faclty'], true);
+
+        $user->grades = [$gradeSlug];
+        $user->category = $isUniversity ? 'university' : 'school';
+        $user->save();
+
         $gradeName = $gradeModel ? $gradeModel->name : $this->resolveGradeArabicName($gradeSlug);
+        $rawStageName = $stageModel ? $stageModel->name : $this->resolveStageArabicName($this->resolveCanonicalStageSlug($gradeSlug) ?? '');
+        $stageName = $this->normalizeStageArabicName($rawStageName);
 
         return response()->json([
-            'message' => 'تم تحديث مرحلتك الدراسية بنجاح.',
-            'user' => $user,
+            'message' => 'تم تحديث مرحلتك وصفك الدراسي بنجاح.',
+            'user' => $user->fresh(),
             'profile_info' => [
                 'has_grade' => true,
+                'stage_id' => $stageModel ? (int) $stageModel->id : null,
+                'stage_slug' => $stageModel ? $stageModel->slug : $this->resolveCanonicalStageSlug($gradeSlug),
+                'stage_name' => $stageName,
                 'grade_key' => $gradeSlug,
                 'grade_name' => $gradeName,
-                'stage_name' => $stageModel ? $stageModel->name : '',
-                'sector' => ($stageModel && $stageModel->sector === 'university') ? 'university' : 'school',
+                'is_university' => $isUniversity,
+                'sector' => $isUniversity ? 'university' : 'school',
             ],
         ]);
     }
@@ -4104,11 +4157,17 @@ class StudentController extends Controller
         // Resolve grade/stage metadata & canonical aliases so prep_3 / third_prep / third_preparatory match accurately
         $gradeModel = \App\Models\AcademicGrade::with('stage')->where('slug', $studentGrade)->first();
         $stageModel = $gradeModel ? $gradeModel->stage : null;
-        $isUniversity = ($stageModel && $stageModel->sector === 'university') || ($user->category === 'university');
+        // Derive sector strictly from stageModel when present so switching university -> secondary never stays stuck
+        $isUniversity = $stageModel
+            ? ($stageModel->sector === 'university' || in_array($stageModel->slug, ['university', 'faclty'], true))
+            : ($user->category === 'university' || in_array($this->resolveCanonicalStageSlug($studentGrade), ['university', 'faclty'], true));
         $gradeName = $gradeModel
             ? $gradeModel->name
             : $this->resolveGradeArabicName($studentGrade);
-        $stageName = $stageModel ? $stageModel->name : '';
+        $rawStageName = $stageModel
+            ? $stageModel->name
+            : $this->resolveStageArabicName($this->resolveCanonicalStageSlug($studentGrade) ?? '');
+        $stageName = $this->normalizeStageArabicName($rawStageName);
 
         $aliasGroups = [
             ['first_preparatory', 'first_prep', '1st_prep', 'prep_1', '1_prep'],
@@ -4231,6 +4290,8 @@ class StudentController extends Controller
             'allCourses' => $stageCourses,
             'profile_info' => [
                 'has_grade' => true,
+                'stage_id' => $stageModel ? (int) $stageModel->id : null,
+                'stage_slug' => $stageModel ? $stageModel->slug : $this->resolveCanonicalStageSlug($studentGrade),
                 'grade_key' => $studentGrade,
                 'grade_name' => $gradeName,
                 'stage_name' => $stageName,
@@ -4270,12 +4331,45 @@ class StudentController extends Controller
             'third_secondary' => 'الصف الثالث الثانوي',
             'third_sec' => 'الصف الثالث الثانوي',
             'sec_3' => 'الصف الثالث الثانوي',
+            'alsf-alaol-bkalorya' => 'الصف الأول بكالوريا',
             'alfrkh-alaoly' => 'الفرقة الأولى',
             'alfrkh-altany' => 'الفرقة الثانية',
             'alfrkh-altalh' => 'الفرقة الثالثة',
+            'alfrkh-altalth' => 'الفرقة الثالثة',
             'alfrkh-alrabaah' => 'الفرقة الرابعة',
+            'alfrkh-alrabaa' => 'الفرقة الرابعة',
         ];
         $key = strtolower(trim($slug));
         return $map[$key] ?? $slug;
+    }
+
+    private function resolveCanonicalStageSlug(string $gradeSlug): ?string
+    {
+        $g = strtolower(trim($gradeSlug));
+        if (str_contains($g, 'primary')) return 'primary';
+        if (str_contains($g, 'prep')) return 'preparatory';
+        if (str_contains($g, 'secondary') || str_contains($g, 'sec_') || str_contains($g, 'bkalorya')) return 'secondary';
+        if (str_starts_with($g, 'alfrkh') || str_contains($g, 'university')) return 'university';
+        return null;
+    }
+
+    private function resolveStageArabicName(string $stageSlug): string
+    {
+        return match (strtolower(trim($stageSlug))) {
+            'primary' => 'المرحلة الابتدائية',
+            'preparatory' => 'المرحلة الإعدادية',
+            'secondary' => 'المرحلة الثانوية',
+            'university', 'faclty' => 'المرحلة الجامعية',
+            default => '',
+        };
+    }
+
+    private function normalizeStageArabicName(string $name): string
+    {
+        $trimmed = trim($name);
+        if ($trimmed === 'المرحلة الجامعيه') {
+            return 'المرحلة الجامعية';
+        }
+        return $trimmed;
     }
 }

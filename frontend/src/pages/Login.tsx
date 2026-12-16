@@ -16,9 +16,11 @@ import {
   Sparkles,
   CheckCircle2,
   ChevronLeft,
-  Rocket
+  Rocket,
+  X
 } from 'lucide-react'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import { useSubmitGuard } from '../hooks/useSubmitGuard'
 import { postApprovalPath } from '../utils/teacherRouting'
 
@@ -134,7 +136,13 @@ export default function Login() {
               navigate('/teacher/dashboard', { replace: true })
             }
           } else {
-            navigate('/student/dashboard', { replace: true })
+            const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname
+            const isSafeFrom = Boolean(
+              fromPath &&
+              fromPath.startsWith('/') &&
+              !['/login', '/register', '/connect-telegram', '/maintenance'].includes(fromPath)
+            )
+            navigate(isSafeFrom && fromPath ? fromPath : '/student/dashboard', { replace: true })
           }
         }
       } catch (err: any) {
@@ -177,18 +185,31 @@ export default function Login() {
       setRememberMe(true)
     }
 
+    // Consume one-time forced-logout flag (never persists across reloads)
+    try {
+      const kickedReason = sessionStorage.getItem('elm_session_kicked_once')
+      if (kickedReason === 'other_device') {
+        sessionStorage.removeItem('elm_session_kicked_once')
+        setApiError('تم تسجيل الدخول من جهاز آخر.')
+      }
+    } catch {}
+
+    // Backward compatibility: strip legacy ?session_invalid=true query param so it never sticks
     const params = new URLSearchParams(location.search)
     if (params.get('session_invalid') === 'true') {
       setApiError('تم تسجيل الدخول من جهاز آخر.')
+      params.delete('session_invalid')
+      const cleaned = params.toString()
+      navigate(cleaned ? `/login?${cleaned}` : '/login', { replace: true })
     }
-  }, [location.search])
+  }, [location.search, navigate])
 
   return (
-    <div className="w-full text-[var(--text-color)] relative py-6 sm:py-10 transition-colors duration-200" dir="rtl">
+    <div className="w-full text-[var(--text-color)] relative py-4 sm:py-8 transition-colors duration-200" dir="rtl">
       <SEO 
         title="تسجيل الدخول | منصة خطوتك"
-        description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة كورساتك، ومحاضراتك، واختباراتك التفاعلية."
-        keywords="تسجيل الدخول, خطوتك دخول, حساب الطالب, منصة خطوتك تسجيل الدخول"
+        description="سجل الدخول إلى حسابك في منصة خطوتك التعليمية لمتابعة الكورسات المسجلة والمحاضرات والامتحانات الشهرية ومحفظة الأكواد."
+        canonicalUrl={`${SITE_URL}/login`}
       />
 
       {/* Main 1180px Container Aligned with Floating Navbar */}
@@ -283,11 +304,21 @@ export default function Login() {
               <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">أدخل بريدك أو رقم الطالب للوصول لكورساتك</p>
             </div>
 
-            {/* Error Alert */}
+            {/* Error Alert (dismissible) */}
             {apiError && (
-              <div className="mb-6 p-3.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 dark:text-rose-400 rounded-xl text-xs flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
-                <span className="font-semibold">{apiError}</span>
+              <div role="alert" className="mb-6 p-3.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 dark:text-rose-400 rounded-xl text-xs flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+                  <span className="font-semibold break-words">{apiError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setApiError(null)}
+                  aria-label="إغلاق التنبيه"
+                  className="p-1 rounded-lg hover:bg-rose-500/15 text-rose-500 dark:text-rose-400 transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
 
@@ -296,20 +327,23 @@ export default function Login() {
               
               {/* Identifier Field */}
               <div className="space-y-1.5">
-                <label className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">البريد الإلكتروني أو رقم الطالب</label>
+                <label htmlFor="login-identifier" className="text-[13.5px] font-semibold text-[var(--text-secondary)] block">البريد الإلكتروني أو رقم الطالب</label>
                 <div className="relative">
                   <input
+                    id="login-identifier"
                     type="text"
-                    placeholder="name@example.com أو 01xxxxxxxxx"
+                    dir="auto"
+                    autoComplete="username"
+                    placeholder="أدخل البريد الإلكتروني أو رقم الهاتف"
                     defaultValue={localStorage.getItem('elm_remembered_identifier') || localStorage.getItem('elm_remembered_email') || ''}
                     {...register('identifier', { 
                       required: 'يرجى إدخال البريد الإلكتروني أو رقم الطالب.', 
                     })}
-                    className={`auth-input w-full py-3 pl-10 pr-3.5 text-sm ${
+                    className={`auth-input w-full py-3 ps-3.5 pe-10 text-sm text-right ${
                       errors.identifier ? 'is-error' : ''
                     }`}
                   />
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
+                  <Mail className="absolute inset-y-0 end-3.5 my-auto w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
                 </div>
                 {errors.identifier && (
                   <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium pt-1">{errors.identifier.message}</p>

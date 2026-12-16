@@ -4,7 +4,7 @@ import { checkExamAvailability } from '../../utils/exam'
 import { motion, AnimatePresence } from 'framer-motion'
 import API from '../../services/api'
 import { formatWatchedTimeArabic } from '../../utils/video'
-import { formatCurrencyEGP, formatGradeName, formatSubjectName } from '../../utils/formatters'
+import { formatCurrencyEGP, formatGradeName, formatSubjectName, normalizeStageName } from '../../utils/formatters'
 import {
   BookOpen,
   Wallet,
@@ -33,6 +33,7 @@ import { useTaxonomyStore } from '../../store/taxonomyStore'
 import { useModalStore } from '../../store/modalStore'
 import { useSubmitGuard } from '../../hooks/useSubmitGuard'
 import { DashboardSkeleton } from '../../components/ui/Skeleton'
+import { SafeCourseCover } from '../../components/ui/MediaPlaceholders'
 
 interface CourseProgress {
   id: number
@@ -258,6 +259,7 @@ export default function StudentDashboard() {
   const [stageModalOpen, setStageModalOpen] = React.useState(false)
   const [selectedStageId, setSelectedStageId] = React.useState<number | ''>('')
   const [selectedGradeSlug, setSelectedGradeSlug] = React.useState<string>('')
+  const [stageModalError, setStageModalError] = React.useState<string | null>(null)
 
   const fetchData = React.useCallback(async () => {
     setLoading(true)
@@ -302,49 +304,127 @@ export default function StudentDashboard() {
     [grades]
   )
 
-  // Pre-fill stage picker when opening modal or when grade changes
+  // Current persisted grade/stage from server or auth store
   const currentGradeKey = stageFeed.profile_info?.grade_key || user?.grades?.[0] || ''
+
+  // Initialize picker ONLY when taxonomy finishes loading and picker has no stage yet
+  // (NEVER include selectedStageId in deps that reset back to currentGradeKey!)
+  const initializedRef = React.useRef(false)
   React.useEffect(() => {
+    if (initializedRef.current || activeStages.length === 0) return
     if (currentGradeKey) {
-      setSelectedGradeSlug(currentGradeKey)
       const matched = activeGrades.find((g) => g.slug === currentGradeKey)
       if (matched) {
         setSelectedStageId(matched.stage_id)
+        setSelectedGradeSlug(matched.slug)
+        initializedRef.current = true
+        return
       }
-    } else if (activeStages.length > 0 && selectedStageId === '') {
-      setSelectedStageId(activeStages[0].id)
     }
-  }, [currentGradeKey, activeGrades, activeStages, selectedStageId])
+    setSelectedStageId(activeStages[0].id)
+    setSelectedGradeSlug('')
+    initializedRef.current = true
+  }, [currentGradeKey, activeGrades, activeStages])
 
+  const openStageModal = React.useCallback(() => {
+    setStageModalError(null)
+    if (currentGradeKey) {
+      const matched = activeGrades.find((g) => g.slug === currentGradeKey)
+      if (matched) {
+        setSelectedStageId(matched.stage_id)
+        setSelectedGradeSlug(matched.slug)
+      } else {
+        setSelectedStageId(activeStages[0]?.id ?? '')
+        setSelectedGradeSlug(currentGradeKey)
+      }
+    } else {
+      setSelectedStageId(activeStages[0]?.id ?? '')
+      setSelectedGradeSlug('')
+    }
+    setStageModalOpen(true)
+  }, [currentGradeKey, activeGrades, activeStages])
+
+  const handleSelectStage = React.useCallback((stageId: number) => {
+    setStageModalError(null)
+    setSelectedStageId((prevStageId) => {
+      if (prevStageId !== stageId) {
+        // Switching stage MUST clear previously selected grade so user picks a grade of the NEW stage
+        setSelectedGradeSlug('')
+      }
+      return stageId
+    })
+  }, [])
+
+  // Strict filtering: show ONLY grades belonging to selectedStageId (never fall back to other stages!)
   const gradesInSelectedStage = React.useMemo(() => {
-    if (!selectedStageId) return activeGrades
-    const filtered = activeGrades.filter((g) => g.stage_id === selectedStageId)
-    return filtered.length > 0 ? filtered : activeGrades
+    if (selectedStageId === '') return []
+    return activeGrades.filter((g) => g.stage_id === selectedStageId)
   }, [activeGrades, selectedStageId])
+
+  const selectedStageObj = React.useMemo(
+    () => activeStages.find((s) => s.id === selectedStageId) || null,
+    [activeStages, selectedStageId]
+  )
+
+  const selectedGradeBelongsToStage = React.useMemo(() => {
+    if (!selectedGradeSlug || selectedStageId === '') return false
+    return gradesInSelectedStage.some((g) => g.slug === selectedGradeSlug)
+  }, [gradesInSelectedStage, selectedGradeSlug, selectedStageId])
 
   const handleSaveStage = async (gradeToSave?: string) => {
     const targetGrade = (gradeToSave || selectedGradeSlug || '').trim()
-    if (!targetGrade) {
-      showToast('يرجى اختيار الصف أو المرحلة الدراسية أولاً.', 'warning')
+    if (selectedStageId === '' || !selectedStageObj) {
+      setStageModalError('يرجى اختيار المرحلة الدراسية أولاً.')
+      return
+    }
+    if (!targetGrade || !gradesInSelectedStage.some((g) => g.slug === targetGrade)) {
+      setStageModalError('يرجى اختيار صف دراسي تابع للمرحلة المختارة قبل الحفظ.')
       return
     }
 
+    setStageModalError(null)
     await runSaveStage(async (idempotencyKey) => {
       try {
         const res = await API.post(
           '/student/profile/stage',
-          { grade: targetGrade },
+          {
+            stage: selectedStageObj.slug,
+            stage_id: selectedStageObj.id,
+            grade: targetGrade,
+          },
           { headers: { 'Idempotency-Key': idempotencyKey } }
         )
 
-        updateUser({ grades: [targetGrade] })
-        setStageModalOpen(false)
-        showToast(res.data?.message || 'تم تحديث مرحلتك الدراسية بنجاح.', 'success')
+        const updatedUser = res.data?.user
+        if (updatedUser) {
+          updateUser(updatedUser)
+        } else {
+          updateUser({
+            grades: [targetGrade],
+            category: selectedStageObj.sector === 'university' ? 'university' : 'school',
+          })
+        }
 
-        // Re-fetch strictly server-filtered stage content
+        // Optimistically update profile_info immediately so header pill & welcome copy refresh with zero flicker
+        if (res.data?.profile_info) {
+          setStageFeed((prev) => ({
+            ...prev,
+            stage_missing: false,
+            profile_info: res.data.profile_info,
+          }))
+        }
+
+        setStageModalOpen(false)
+        setStageModalError(null)
+        showToast(res.data?.message || 'تم تحديث مرحلتك وصفك الدراسي بنجاح.', 'success')
+
+        // Re-fetch strictly server-filtered stage content AND dashboard stats
         setStageLoading(true)
         try {
-          const feedRes = await API.get('/student/recommended-courses')
+          const [feedRes, dashRes] = await Promise.all([
+            API.get('/student/recommended-courses'),
+            API.get('/student/dashboard'),
+          ])
           setStageFeed({
             stage_missing: Boolean(feedRes.data?.stage_missing),
             courses: Array.isArray(feedRes.data?.courses) ? feedRes.data.courses : [],
@@ -354,15 +434,18 @@ export default function StudentDashboard() {
               : [],
             profile_info: feedRes.data?.profile_info,
           })
+          if (dashRes?.data) {
+            setDbData(dashRes.data)
+          }
         } finally {
           setStageLoading(false)
         }
       } catch (err: any) {
         console.error('Failed to update student stage:', err)
-        showToast(
-          err.response?.data?.message || 'تعذر حفظ المرحلة الدراسية. يرجى المحاولة مرة أخرى.',
-          'error'
-        )
+        const errMsg =
+          err.response?.data?.message || 'تعذر حفظ المرحلة الدراسية. يرجى المحاولة مرة أخرى.'
+        setStageModalError(errMsg)
+        showToast(errMsg, 'error')
       }
     })
   }
@@ -412,7 +495,7 @@ export default function StudentDashboard() {
   const effectiveGradeName =
     profileInfo?.grade_name ||
     (currentGradeKey ? getGradeName(currentGradeKey) || formatGradeName(currentGradeKey) : '')
-  const effectiveStageLabel = [profileInfo?.stage_name, effectiveGradeName]
+  const effectiveStageLabel = [normalizeStageName(profileInfo?.stage_name), effectiveGradeName]
     .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
     .join(' — ')
 
@@ -427,14 +510,14 @@ export default function StudentDashboard() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen w-full max-w-full overflow-x-hidden bg-background py-8 sm:py-10 space-y-12 text-right font-sans"
+      className="min-h-screen w-full max-w-full overflow-x-clip bg-background py-8 sm:py-10 space-y-12 text-right font-sans"
       dir="rtl"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 min-w-0">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 min-w-0 box-border">
         {/* ====================================
             1. HERO SECTION + VISIBLE STAGE CHIP
             ==================================== */}
-        <div className="relative rounded-3xl overflow-hidden border border-border-color bg-gradient-to-br from-[var(--card-bg)]/90 via-[var(--bg-color)]/95 to-[var(--card-bg)]/90 p-6 sm:p-10 shadow-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 sm:gap-8">
+        <div className="relative rounded-3xl overflow-hidden border border-border-color bg-gradient-to-br from-[var(--card-bg)]/90 via-[var(--bg-color)]/95 to-[var(--card-bg)]/90 p-6 sm:p-10 shadow-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 sm:gap-8 min-w-0">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(109,93,252,0.14),transparent_45%)] pointer-events-none" />
 
           <div className="space-y-4 max-w-xl relative z-10 min-w-0 w-full">
@@ -447,7 +530,7 @@ export default function StudentDashboard() {
               {/* Visible Current Stage Chip with quick change action */}
               <button
                 type="button"
-                onClick={() => setStageModalOpen(true)}
+                onClick={openStageModal}
                 className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-black border transition-all cursor-pointer max-w-full ${
                   stageMissing
                     ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
@@ -602,14 +685,15 @@ export default function StudentDashboard() {
                   key={`${item.course_id}-${item.package_id}-${idx}`}
                   className="group bg-[var(--card-bg)] border border-[var(--border-color)] rounded-3xl overflow-hidden flex flex-col sm:flex-row hover:border-[var(--primary-color)]/40 shadow-lg transition-all"
                 >
-                  <div className="sm:w-2/5 aspect-video sm:aspect-auto bg-[var(--card-inner-bg)] relative overflow-hidden shrink-0">
-                    <img
-                      src={
-                        item.course_cover ||
-                        'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500'
-                      }
-                      alt={item.course_title}
-                      className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
+                  <div className="sm:w-44 md:w-52 sm:min-h-[156px] aspect-video sm:aspect-auto bg-[var(--card-inner-bg)] relative overflow-hidden shrink-0">
+                    <SafeCourseCover
+                      src={item.course_cover}
+                      title={item.course_title}
+                      id={item.course_id}
+                      width={480}
+                      height={270}
+                      className="w-full h-full min-h-[156px]"
+                      imgClassName="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
 
@@ -689,25 +773,21 @@ export default function StudentDashboard() {
                 <label className="text-xs font-bold text-[var(--text-secondary)] block">
                   المرحلة الدراسية
                 </label>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {activeStages.map((stage) => {
                     const isActive = selectedStageId === stage.id
                     return (
                       <button
                         key={stage.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedStageId(stage.id)
-                          const firstGrade = activeGrades.find((g) => g.stage_id === stage.id)
-                          if (firstGrade) setSelectedGradeSlug(firstGrade.slug)
-                        }}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        onClick={() => handleSelectStage(stage.id)}
+                        className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
                           isActive
                             ? 'bg-[var(--primary-color)] text-white border-transparent shadow-md'
                             : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
                         }`}
                       >
-                        {stage.name}
+                        {normalizeStageName(stage.name)}
                       </button>
                     )
                   })}
@@ -718,34 +798,43 @@ export default function StudentDashboard() {
                 <label className="text-xs font-bold text-[var(--text-secondary)] block">
                   الصف / الفرقة الدراسية
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {gradesInSelectedStage.map((grade) => {
-                    const isActive = selectedGradeSlug === grade.slug
-                    return (
-                      <button
-                        key={grade.id || grade.slug}
-                        type="button"
-                        onClick={() => setSelectedGradeSlug(grade.slug)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                          isActive
-                            ? 'bg-[var(--accent-color)]/20 text-[var(--accent-color)] border-[var(--accent-color)]'
-                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
-                        }`}
-                      >
-                        {grade.name}
-                      </button>
-                    )
-                  })}
-                </div>
+                {gradesInSelectedStage.length === 0 ? (
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-semibold">
+                    لا توجد صفوف دراسية متاحة لهذه المرحلة حالياً. يرجى اختيار مرحلة أخرى.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {gradesInSelectedStage.map((grade) => {
+                      const isActive = selectedGradeSlug === grade.slug
+                      return (
+                        <button
+                          key={grade.id || grade.slug}
+                          type="button"
+                          onClick={() => {
+                            setStageModalError(null)
+                            setSelectedGradeSlug(grade.slug)
+                          }}
+                          className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-[var(--accent-color)]/20 text-[var(--accent-color)] border-[var(--accent-color)]'
+                              : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                          }`}
+                        >
+                          {grade.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-color)]">
               <button
                 type="button"
-                disabled={savingStage || !selectedGradeSlug}
+                disabled={savingStage || !selectedGradeBelongsToStage}
                 onClick={() => handleSaveStage()}
-                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {savingStage ? (
                   <>
@@ -1316,29 +1405,34 @@ export default function StudentDashboard() {
             </div>
 
             <div className="space-y-4">
+              {stageModalError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-bold"
+                >
+                  {stageModalError}
+                </div>
+              )}
+
               <div className="space-y-2">
                 <label className="text-xs font-bold text-[var(--text-secondary)] block">
                   ١. اختر المرحلة الدراسية
                 </label>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {activeStages.map((stage) => {
                     const isActive = selectedStageId === stage.id
                     return (
                       <button
                         key={stage.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedStageId(stage.id)
-                          const firstGrade = activeGrades.find((g) => g.stage_id === stage.id)
-                          if (firstGrade) setSelectedGradeSlug(firstGrade.slug)
-                        }}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        onClick={() => handleSelectStage(stage.id)}
+                        className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
                           isActive
                             ? 'bg-[var(--primary-color)] text-white border-transparent shadow-sm'
                             : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
                         }`}
                       >
-                        {stage.name}
+                        {normalizeStageName(stage.name)}
                       </button>
                     )
                   })}
@@ -1349,26 +1443,35 @@ export default function StudentDashboard() {
                 <label className="text-xs font-bold text-[var(--text-secondary)] block">
                   ٢. اختر الصف / الفرقة الدراسية
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto">
-                  {gradesInSelectedStage.map((grade) => {
-                    const isActive = selectedGradeSlug === grade.slug
-                    return (
-                      <button
-                        key={grade.id || grade.slug}
-                        type="button"
-                        onClick={() => setSelectedGradeSlug(grade.slug)}
-                        className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                          isActive
-                            ? 'bg-[var(--primary-color)]/15 text-[var(--text-color)] border-[var(--primary-color)]'
-                            : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
-                        }`}
-                      >
-                        <span>{grade.name}</span>
-                        {isActive && <CheckCircle2 className="w-4 h-4 text-[var(--primary-color)] shrink-0" />}
-                      </button>
-                    )
-                  })}
-                </div>
+                {gradesInSelectedStage.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-semibold text-center leading-relaxed">
+                    لا توجد صفوف دراسية متاحة لهذه المرحلة حالياً. يرجى اختيار مرحلة أخرى أو التواصل مع الإدارة.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto">
+                    {gradesInSelectedStage.map((grade) => {
+                      const isActive = selectedGradeSlug === grade.slug
+                      return (
+                        <button
+                          key={grade.id || grade.slug}
+                          type="button"
+                          onClick={() => {
+                            setStageModalError(null)
+                            setSelectedGradeSlug(grade.slug)
+                          }}
+                          className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                            isActive
+                              ? 'bg-[var(--primary-color)]/15 text-[var(--text-color)] border-[var(--primary-color)]'
+                              : 'bg-[var(--card-inner-bg)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--primary-color)]/40'
+                          }`}
+                        >
+                          <span>{grade.name}</span>
+                          {isActive && <CheckCircle2 className="w-4 h-4 text-[var(--primary-color)] shrink-0" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1383,9 +1486,9 @@ export default function StudentDashboard() {
               </button>
               <button
                 type="button"
-                disabled={savingStage || !selectedGradeSlug}
+                disabled={savingStage || !selectedGradeBelongsToStage}
                 onClick={() => handleSaveStage()}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white text-xs font-black shadow-md inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[var(--primary-color)] to-[var(--primary-dark)] text-white text-xs font-black shadow-md inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {savingStage ? (
                   <>

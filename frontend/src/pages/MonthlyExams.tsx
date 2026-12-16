@@ -26,7 +26,9 @@ import API from '../services/api'
 import { useAuthStore } from '../store/authStore'
 import { useModalStore } from '../store/modalStore'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import { formatGradeName, formatSubjectName, formatCurrencyEGP } from '../utils/formatters'
+import { SafeAvatar } from '../components/ui/MediaPlaceholders'
 import { useSubmitGuard } from '../hooks/useSubmitGuard'
 
 interface MonthlyExam {
@@ -221,8 +223,9 @@ export default function MonthlyExams() {
   return (
     <div className="min-h-screen bg-background text-foreground py-10 px-4 sm:px-6 lg:px-8 text-right" dir="rtl">
       <SEO 
-        title="الامتحانات الشهرية الشاملة | منصة خطوتك التعليمية"
-        description="اختبر مستواك الدراسي مع الامتحانات الشهرية التفاعلية بنظام التقييم الفوري ونظام منع الغش الذكي."
+        title="الامتحانات الشهرية والتقييمات | منصة خطوتك"
+        description="اختبر مستواك مع الامتحانات الشهرية التفاعلية على منصة خطوتك للثانوية العامة والإعدادية بتصحيح فوري وتقارير درجات دقيقة."
+        canonicalUrl={`${SITE_URL}/monthly-exams`}
       />
 
       <div className="max-w-7xl mx-auto space-y-8">
@@ -407,13 +410,15 @@ export default function MonthlyExams() {
                     {/* Teacher Info */}
                     {exam.teacher && (
                       <div className="flex items-center gap-3 pt-2 border-t border-[var(--border-color)]">
-                        <div className="w-8 h-8 rounded-full bg-[var(--bg-color)] border border-[var(--border-color)] flex items-center justify-center text-xs font-bold text-[var(--text-secondary)] overflow-hidden">
-                          {exam.teacher.avatar ? (
-                            <img src={exam.teacher.avatar} alt={exam.teacher.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <User className="w-4 h-4 text-[var(--text-muted)]" />
-                          )}
-                        </div>
+                        <SafeAvatar
+                          src={exam.teacher.avatar}
+                          name={exam.teacher.name}
+                          id={exam.teacher.id}
+                          width={32}
+                          height={32}
+                          className="w-8 h-8 rounded-full border border-[var(--border-color)]"
+                          textClassName="text-xs"
+                        />
                         <span className="text-xs font-bold text-foreground">
                           {exam.teacher.name}
                         </span>

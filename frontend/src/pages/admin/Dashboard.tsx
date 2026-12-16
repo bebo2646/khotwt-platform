@@ -6,6 +6,7 @@ import { Users, GraduationCap, BookOpen, Coins, BarChart3, Clock, AlertCircle, P
 import { useModalStore } from '../../store/modalStore'
 import { useAuthStore } from '../../store/authStore'
 import AdminVideoViewsStats from '../../components/AdminVideoViewsStats'
+import FinanceHubNav from '../../components/admin/FinanceHubNav'
 
 interface MonthlyChartItem {
   month: string
@@ -37,13 +38,38 @@ interface StatsData {
   sub_refunded_revenue?: number
   sub_growth_percentage?: number
 
-  // Revenue splits & Payout metrics
+  // Platform actual profit / income & funding breakdown
+  platform_total_income?: number
+  platform_monthly_income?: number
+  cash_revenue?: number
+  non_cash_admin_credit_revenue?: number
+  paid_sales_count?: number
+  free_enrollments_count?: number
+  funding_summary?: {
+    total_paid_revenue: number
+    cash_revenue: number
+    non_cash_admin_credit_revenue: number
+    unknown_funding_revenue: number
+    paid_sales_count: number
+    free_enrollments_count: number
+    cash_sales_count: number
+    non_cash_sales_count: number
+    mixed_sales_count: number
+  }
+
+  // Revenue splits & Payout metrics (canonical + legacy aliases)
+  commission_lifetime?: number | string
+  commission_today?: number | string
+  commission_current_month?: number | string
+  commission_previous_month?: number | string
   platform_commission_lifetime?: number | string
   platform_commission_today?: number | string
   platform_commission_this_month?: number | string
   platform_commission_prev_month?: number | string
   pending_teacher_payouts?: number | string
   paid_teacher_payouts?: number | string
+  lifetime_teacher_revenue?: number | string
+  teachers_share_total?: number | string
 }
 
 export default function Dashboard() {
@@ -386,7 +412,8 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-12 space-y-12">
+    <div className="max-w-7xl mx-auto px-4 py-10 space-y-10">
+      <FinanceHubNav />
       
       {/* Title */}
       <div>
@@ -395,36 +422,85 @@ export default function Dashboard() {
       </div>
 
       {/* Stats Cards */}
-      {stats && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      {stats && (() => {
+        const commLifetime = Number(stats.platform_commission_lifetime ?? stats.commission_lifetime ?? 0)
+        const commToday = Number(stats.platform_commission_today ?? stats.commission_today ?? 0)
+        const commThisMonth = Number(stats.platform_commission_this_month ?? stats.commission_current_month ?? 0)
+        const commPrevMonth = Number(stats.platform_commission_prev_month ?? stats.commission_previous_month ?? 0)
+        const subLifetime = Number(stats.sub_lifetime_revenue ?? 0)
+        const platformTotalIncome = Number(stats.platform_total_income ?? (commLifetime + subLifetime))
+        const cashRev = Number(stats.cash_revenue ?? stats.funding_summary?.cash_revenue ?? 0)
+        const nonCashRev = Number(stats.non_cash_admin_credit_revenue ?? stats.funding_summary?.non_cash_admin_credit_revenue ?? 0)
+        const freeCount = Number(stats.free_enrollments_count ?? stats.funding_summary?.free_enrollments_count ?? 0)
+        return (
+        <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           
-          {/* Revenue */}
+          {/* Total Content Sales (GMV) — NOT platform profit */}
           <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-[20px] space-y-4 shadow-sm hover:border-brand-success/30 hover:shadow-[0_0_20px_rgba(16,185,129,0.12)] transition-all duration-300">
             <div className="flex justify-between items-center">
-              <span className="text-xs text-[var(--text-secondary)] font-semibold">إحصائيات المبيعات والأرباح</span>
+              <span className="text-xs text-[var(--text-secondary)] font-semibold">إجمالي المبيعات (GMV)</span>
               <div className="p-2.5 bg-emerald-500/10 text-brand-success rounded-2xl border border-emerald-500/20">
                 <Coins className="h-5 w-5" />
               </div>
             </div>
             <div className="space-y-2 text-right">
               <div>
-                <span className="text-[10px] text-[var(--text-secondary)] block font-medium">صافي الأرباح (Net)</span>
+                <span className="text-[10px] text-[var(--text-secondary)] block font-medium">صافي المبيعات (يشمل نصيب المعلمين)</span>
                 <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
                   {Number(stats.net_revenue ?? stats.total_revenue).toFixed(2)} ج.م
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80">
                 <div>
-                  <span className="text-[9px] text-[var(--text-secondary)] block">الإجمالي (Gross)</span>
-                  <span className="text-xs font-bold text-[var(--text-secondary)]">{Number(stats.gross_revenue ?? stats.total_revenue).toFixed(2)} ج.م</span>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">أكواد (نقدي)</span>
+                  <span className="text-[11px] font-bold text-emerald-400">{cashRev.toFixed(2)} ج.م</span>
                 </div>
                 <div>
-                  <span className="text-[9px] text-[var(--text-secondary)] block">المسترجع (Refund)</span>
-                  <span className="text-xs font-bold text-red-500">{Number(stats.refunded_revenue ?? 0).toFixed(2)} ج.م</span>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">رصيد إداري (غير نقدي)</span>
+                  <span className="text-[11px] font-bold text-amber-400">{nonCashRev.toFixed(2)} ج.م</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800/80">
+                <div>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">المسترجع</span>
+                  <span className="text-[11px] font-bold text-red-500">{Number(stats.refunded_revenue ?? 0).toFixed(2)} ج.م</span>
+                </div>
+                <div>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">تسجيل مجاني</span>
+                  <span className="text-[11px] font-bold text-slate-400">{freeCount}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Platform Actual Profit / Income (Separate from GMV & Teacher Share) */}
+          <div className="bg-indigo-500/5 backdrop-blur-md border border-indigo-500/25 p-6 rounded-[20px] space-y-4 shadow-sm hover:border-indigo-400/40 transition-all duration-300">
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-indigo-300 font-semibold">أرباح وإيرادات المنصة</span>
+              <div className="p-2.5 bg-indigo-500/15 text-indigo-400 rounded-2xl border border-indigo-500/25">
+                <TrendingUp className="h-5 w-5" />
+              </div>
+            </div>
+            <div className="space-y-2 text-right">
+              <div>
+                <span className="text-[10px] text-[var(--text-secondary)] block font-medium">إجمالي دخل المنصة (بدون نصيب المعلمين)</span>
+                <div className="text-xl font-black text-indigo-400">
+                  {platformTotalIncome.toFixed(2)} ج.م
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80">
+                <div>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">عمولات المبيعات</span>
+                  <span className="text-[11px] font-bold text-indigo-300">{commLifetime.toFixed(2)} ج.م</span>
+                </div>
+                <div>
+                  <span className="text-[9px] text-[var(--text-secondary)] block">اشتراكات المعلمين</span>
+                  <span className="text-[11px] font-bold text-sky-400">{subLifetime.toFixed(2)} ج.م</span>
                 </div>
               </div>
               <div className="text-[9px] text-[var(--text-secondary)] pt-1">
-                صافي الشهر: {Number(stats.net_monthly_revenue ?? stats.monthly_revenue).toFixed(2)} ج.م
+                نصيب المعلمين منفصلاً: {Number(stats.teachers_share_total ?? stats.lifetime_teacher_revenue ?? 0).toFixed(2)} ج.م
               </div>
             </div>
           </div>
@@ -468,15 +544,15 @@ export default function Dashboard() {
               <div className="grid grid-cols-3 gap-1 pt-1.5 border-t border-slate-800/80 text-[8px]">
                 <div>
                   <span className="text-[8px] text-slate-500 block">اليوم</span>
-                  <span className="font-semibold text-emerald-500">{Number(stats.sub_today_revenue ?? 0).toFixed(0)}...</span>
+                  <span className="font-semibold text-emerald-500">{Number(stats.sub_today_revenue ?? 0).toFixed(0)}</span>
                 </div>
                 <div>
                   <span className="text-[8px] text-slate-500 block">معلق</span>
-                  <span className="font-semibold text-amber-500">{Number(stats.sub_pending_revenue ?? 0).toFixed(0)}...</span>
+                  <span className="font-semibold text-amber-500">{Number(stats.sub_pending_revenue ?? 0).toFixed(0)}</span>
                 </div>
                 <div>
                   <span className="text-[8px] text-slate-500 block">مسترجع</span>
-                  <span className="font-semibold text-rose-500">{Number(stats.sub_refunded_revenue ?? 0).toFixed(0)}...</span>
+                  <span className="font-semibold text-rose-500">{Number(stats.sub_refunded_revenue ?? 0).toFixed(0)}</span>
                 </div>
               </div>
             </div>
@@ -513,7 +589,7 @@ export default function Dashboard() {
           {/* Enrollments */}
           <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-6 rounded-[20px] space-y-4 shadow-sm hover:border-brand-primary/30 hover:shadow-[0_0_20px_rgba(99,102,241,0.12)] transition-all duration-300">
             <div className="flex justify-between items-center">
-              <span className="text-xs text-[var(--text-secondary)] font-semibold">الاشتراسات بالكورسات</span>
+              <span className="text-xs text-[var(--text-secondary)] font-semibold">الاشتراكات بالكورسات</span>
               <div className="p-2.5 bg-brand-primary/10 text-brand-primary rounded-2xl border border-brand-primary/20">
                 <BookOpen className="h-5 w-5" />
               </div>
@@ -525,10 +601,8 @@ export default function Dashboard() {
           </div>
 
         </div>
-      )}
 
-      {/* Revenue Sharing & Payouts (Feature 3) */}
-      {stats && (stats.platform_commission_lifetime !== undefined || stats.pending_teacher_payouts !== undefined) && (
+        {/* Revenue Sharing & Payouts (Single Source of Truth: money_ledger) */}
         <div className="space-y-6 text-right" dir="rtl">
           <h2 className="text-xl font-black text-slate-200 border-r-4 border-indigo-500 pr-3 leading-none">
             <span>مشاركة الأرباح والتوزيع المالي (مستحقات المعلمين)</span>
@@ -538,36 +612,36 @@ export default function Dashboard() {
             {/* Platform Lifetime Commission */}
             <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-[20px] space-y-3.5 shadow-sm hover:border-indigo-550/30 transition-all duration-300">
               <span className="text-xs text-slate-400 font-semibold block">عمولات المنصة التراكمية</span>
-              <div className="text-xl font-black text-indigo-400">{parseFloat(String(stats.platform_commission_lifetime || 0)).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">إجمالي أرباح المنصة من عمولات المبيعات</p>
+              <div className="text-xl font-black text-indigo-400">{commLifetime.toFixed(2)} ج.م</div>
+              <p className="text-[10px] text-slate-500 font-light">نصيب المنصة من مبيعات المحتوى (من دفتر الأستاذ)</p>
             </div>
 
             {/* Platform Today Commission */}
             <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-[20px] space-y-3.5 shadow-sm hover:border-indigo-550/30 transition-all duration-300">
               <span className="text-xs text-slate-400 font-semibold block">عمولات المنصة اليوم</span>
-              <div className="text-xl font-black text-indigo-400">{parseFloat(String(stats.platform_commission_today || 0)).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">مبيعات وعمولات اليوم فقط</p>
+              <div className="text-xl font-black text-indigo-400">{commToday.toFixed(2)} ج.م</div>
+              <p className="text-[10px] text-slate-500 font-light">مبيعات وعمولات اليوم (بتوقيت القاهرة)</p>
             </div>
 
             {/* Platform This Month Commission */}
             <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-[20px] space-y-3.5 shadow-sm hover:border-indigo-550/30 transition-all duration-300">
               <span className="text-xs text-slate-400 font-semibold block">عمولات الشهر الحالي</span>
-              <div className="text-xl font-black text-indigo-400">{parseFloat(String(stats.platform_commission_this_month || 0)).toFixed(2)} ج.م</div>
+              <div className="text-xl font-black text-indigo-400">{commThisMonth.toFixed(2)} ج.م</div>
               <p className="text-[10px] text-slate-500 font-light">منذ بداية الشهر الجاري</p>
             </div>
 
             {/* Platform Prev Month Commission */}
             <div className="bg-slate-900/50 backdrop-blur-md border border-slate-800/80 p-5 rounded-[20px] space-y-3.5 shadow-sm hover:border-indigo-550/30 transition-all duration-300">
               <span className="text-xs text-slate-400 font-semibold block">عمولات الشهر الماضي</span>
-              <div className="text-xl font-black text-indigo-400">{parseFloat(String(stats.platform_commission_prev_month || 0)).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">إجمالي أرباح الشهر المنصرم</p>
+              <div className="text-xl font-black text-indigo-400">{commPrevMonth.toFixed(2)} ج.م</div>
+              <p className="text-[10px] text-slate-500 font-light">إجمالي عمولات الشهر المنصرم</p>
             </div>
 
             {/* Pending Teacher Payouts */}
             <div className="bg-amber-500/5 border border-amber-500/25 p-5 rounded-[20px] space-y-3.5 shadow-sm hover:border-amber-500/30 transition-all duration-300">
               <span className="text-xs text-amber-400 font-semibold block">مستحقات معلقة للمعلمين</span>
               <div className="text-xl font-black text-amber-500">{parseFloat(String(stats.pending_teacher_payouts || 0)).toFixed(2)} ج.م</div>
-              <p className="text-[10px] text-slate-500 font-light">جاهزة ومطلوب تسجيل صرفها</p>
+              <p className="text-[10px] text-slate-500 font-light">صافي نصيب المعلمين بعد العمولات والدفعات</p>
             </div>
 
             {/* Paid Teacher Payouts */}
@@ -578,7 +652,9 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
-      )}
+        </>
+        )
+      })()}
 
       {/* Charts & Transactions details grids */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

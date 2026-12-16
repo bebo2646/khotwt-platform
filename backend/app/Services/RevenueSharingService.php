@@ -33,6 +33,39 @@ class RevenueSharingService
         $amount = max(0.0, (float) $amount);
         $amountPiasters = (int) round($amount * 100);
 
+        // Zero-value (free) enrollments are NOT paid financial invoices:
+        // record a clean audit log entry without polluting money_ledger / sales invoices / earnings.
+        if ($amountPiasters === 0) {
+            try {
+                $student = $studentId ? User::find($studentId) : null;
+                $teacher = $teacherId ? User::find($teacherId) : null;
+                PurchaseAuditLog::create([
+                    'user_id' => $studentId,
+                    'action' => 'تسجيل مجاني في محتوى تعليمي (0 ج.م)',
+                    'details' => json_encode([
+                        'student_name' => $student ? $student->name : 'Unknown',
+                        'teacher_name' => $teacher ? $teacher->name : 'Platform',
+                        'amount' => 0.0,
+                        'original_price' => $originalPrice !== null ? (float) $originalPrice : 0.0,
+                        'discount_amount' => (float) $discountAmount,
+                        'commission_percent' => 0.0,
+                        'platform_share' => 0.0,
+                        'teacher_share' => 0.0,
+                        'funding_source' => FinancialReconciliationService::FUNDING_FREE,
+                        'course_id' => $courseId,
+                        'package_id' => $packageId,
+                        'lesson_id' => $lessonId,
+                        'exam_id' => $examId,
+                        'purchase_code_id' => $purchaseCodeId,
+                    ], JSON_UNESCAPED_UNICODE),
+                    'ip_address' => request()?->ip(),
+                ]);
+            } catch (\Exception $e) {
+                Log::warning('Failed to log free enrollment audit: ' . $e->getMessage());
+            }
+            return true;
+        }
+
         try {
             DB::beginTransaction();
 
@@ -119,6 +152,13 @@ class RevenueSharingService
                 $eventType = 'lesson_sale';
             }
 
+            $fundingSource = (new FinancialReconciliationService())->inferFundingSourceForPurchase(
+                $studentId ? (int) $studentId : null,
+                (string) $paymentMethod,
+                $purchaseCodeId ? (int) $purchaseCodeId : null,
+                $amountPiasters
+            );
+
             MoneyLedgerService::recordEvent([
                 'event_type' => $eventType,
                 'amount_paid_piasters' => $amountPiasters,
@@ -133,6 +173,7 @@ class RevenueSharingService
                 'exam_id' => $examId,
                 'purchase_code_id' => $purchaseCodeId,
                 'payment_method' => $paymentMethod,
+                'funding_source' => $fundingSource,
                 'source_table' => 'payment_histories',
                 'source_id' => $paymentHistory->id,
                 'description' => $purchaseCodeId

@@ -364,11 +364,11 @@ export const useTaxonomyStore = create<TaxonomyState>((set, get) => ({
       stageId = stage?.id
     }
 
-    if (stageId) {
+    if (stageId !== undefined) {
       return grades.filter(g => g.stage_id === stageId && g.is_active)
     }
 
-    return grades.filter(g => g.is_active)
+    return []
   },
 
   getStagesForSector: (sector: 'school' | 'university') => {

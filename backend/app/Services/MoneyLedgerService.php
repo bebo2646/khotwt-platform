@@ -2,15 +2,24 @@
 
 namespace App\Services;
 
+use App\Models\Course;
 use App\Models\MoneyLedger;
 use App\Models\PlatformSetting;
+use App\Models\TeacherResourceOverride;
 use App\Models\TeacherSubscription;
+use App\Models\WalletTransaction;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class MoneyLedgerService
 {
+    private static ?bool $hasFundingSourceColumn = null;
+    private static ?bool $hasVoidColumns = null;
+    private static ?bool $hasOverrideCommissionColumn = null;
+    private static ?bool $hasWalletAuditColumns = null;
+
     public const CONTENT_EVENT_TYPES = [
         'course_sale',
         'package_sale',
@@ -35,26 +44,45 @@ class MoneyLedgerService
     }
 
     /**
-     * Resolve effective platform commission percentage from platform_settings (never hardcoded in UI).
-     * If a teacher is on a revenue_sharing plan with an explicit plan commission_percentage, use that;
-     * otherwise use platform_settings.platform_commission_percentage.
+     * Resolve effective platform commission percentage using strict precedence:
+     *   1. Per-teacher override (teacher_resource_overrides.commission_percentage if set)
+     *   2. Active teacher plan (Model B revenue_sharing -> plan.commission_percentage; Model A monthly -> plan.commission_percentage ?? 0.0)
+     *   3. Global platform default (platform_settings.platform_commission_percentage)
      */
     public static function resolveCommissionRate(?int $teacherId = null): float
     {
         if ($teacherId) {
+            // 1. Per-teacher override takes highest precedence
+            if (self::hasOverrideCommissionColumn()) {
+                $override = TeacherResourceOverride::where('teacher_id', $teacherId)->first();
+                if ($override && $override->commission_percentage !== null) {
+                    return max(0.0, min(100.0, (float) $override->commission_percentage));
+                }
+            }
+
+            // 2. Plan-level commission
             $sub = TeacherSubscription::where('teacher_id', $teacherId)->with('plan')->first();
-            if ($sub && $sub->plan && $sub->plan->billing_type === 'revenue_sharing' && $sub->plan->commission_percentage !== null) {
-                return max(0.0, min(100.0, (float) $sub->plan->commission_percentage));
+            if ($sub && $sub->plan) {
+                if ($sub->plan->billing_type === 'revenue_sharing' && $sub->plan->commission_percentage !== null) {
+                    return max(0.0, min(100.0, (float) $sub->plan->commission_percentage));
+                }
+                if ($sub->plan->billing_type === 'monthly') {
+                    // Model A (fixed monthly package) defaults to 0% commission unless explicitly configured on the plan
+                    return $sub->plan->commission_percentage !== null
+                        ? max(0.0, min(100.0, (float) $sub->plan->commission_percentage))
+                        : 0.0;
+                }
             }
         }
 
+        // 3. Global default
         $settings = PlatformSetting::first();
         return $settings ? max(0.0, min(100.0, (float) ($settings->platform_commission_percentage ?? 0.0))) : 0.0;
     }
 
     /**
      * Record a money event in money_ledger strictly from amount_paid in integer piasters.
-     * Guarantees teacher_share + platform_share === amount_paid.
+     * Guarantees teacher_share + platform_share === amount_paid and preserves teacher_id/course_id at purchase time.
      */
     public static function recordEvent(array $data): MoneyLedger
     {
@@ -62,7 +90,14 @@ class MoneyLedgerService
             ? (int) $data['amount_paid_piasters']
             : (int) round(((float) ($data['amount_paid'] ?? 0)) * 100);
 
+        $courseId = $data['course_id'] ?? null;
         $teacherId = $data['teacher_id'] ?? null;
+        if (empty($teacherId) && !empty($courseId)) {
+            $course = Course::find($courseId);
+            if ($course && !empty($course->teacher_id)) {
+                $teacherId = $course->teacher_id;
+            }
+        }
         $eventType = $data['event_type'];
 
         if (isset($data['teacher_share_piasters']) && isset($data['platform_share_piasters'])) {
@@ -112,6 +147,21 @@ class MoneyLedgerService
             'occurred_at' => $data['occurred_at'] ?? now(),
         ];
 
+        if (self::hasFundingSourceColumn() && array_key_exists('funding_source', $data)) {
+            $attributes['funding_source'] = $data['funding_source'];
+        }
+        if (self::hasVoidColumns()) {
+            if (array_key_exists('is_test', $data)) {
+                $attributes['is_test'] = (bool) $data['is_test'];
+            }
+            if (array_key_exists('is_void', $data)) {
+                $attributes['is_void'] = (bool) $data['is_void'];
+            }
+            if (array_key_exists('void_reason', $data)) {
+                $attributes['void_reason'] = $data['void_reason'];
+            }
+        }
+
         // Idempotent lookup by idempotency_key or (source_table, source_id)
         if (!empty($attributes['idempotency_key'])) {
             $existing = MoneyLedger::where('idempotency_key', $attributes['idempotency_key'])->first();
@@ -131,59 +181,155 @@ class MoneyLedgerService
         return MoneyLedger::create($attributes);
     }
 
+    public static function hasFundingSourceColumn(): bool
+    {
+        if (self::$hasFundingSourceColumn === null) {
+            self::$hasFundingSourceColumn = Schema::hasTable('money_ledger')
+                && Schema::hasColumn('money_ledger', 'funding_source');
+        }
+        return self::$hasFundingSourceColumn;
+    }
+
+    public static function hasVoidColumns(): bool
+    {
+        if (self::$hasVoidColumns === null) {
+            self::$hasVoidColumns = Schema::hasTable('money_ledger')
+                && Schema::hasColumn('money_ledger', 'is_void')
+                && Schema::hasColumn('money_ledger', 'is_test');
+        }
+        return self::$hasVoidColumns;
+    }
+
+    public static function hasOverrideCommissionColumn(): bool
+    {
+        if (self::$hasOverrideCommissionColumn === null) {
+            self::$hasOverrideCommissionColumn = Schema::hasTable('teacher_resource_overrides')
+                && Schema::hasColumn('teacher_resource_overrides', 'commission_percentage');
+        }
+        return self::$hasOverrideCommissionColumn;
+    }
+
+    public static function hasWalletAuditColumns(): bool
+    {
+        if (self::$hasWalletAuditColumns === null) {
+            self::$hasWalletAuditColumns = Schema::hasTable('wallet_transactions')
+                && Schema::hasColumn('wallet_transactions', 'balance_before')
+                && Schema::hasColumn('wallet_transactions', 'source_type');
+        }
+        return self::$hasWalletAuditColumns;
+    }
+
+    public static function resetSchemaCache(): void
+    {
+        self::$hasFundingSourceColumn = null;
+        self::$hasVoidColumns = null;
+        self::$hasOverrideCommissionColumn = null;
+        self::$hasWalletAuditColumns = null;
+    }
+
     /**
-     * Apply period/date filter to a MoneyLedger query.
+     * Create an immutable WalletTransaction with balance_before/after and source/cash metadata when columns exist.
+     */
+    public static function createWalletMovement(array $data): WalletTransaction
+    {
+        $payload = [
+            'wallet_id' => $data['wallet_id'],
+            'type' => $data['type'],
+            'amount' => $data['amount'],
+            'description' => $data['description'] ?? '',
+            'reference_id' => $data['reference_id'] ?? null,
+        ];
+
+        if (self::hasWalletAuditColumns()) {
+            foreach ([
+                'source_type',
+                'cash_status',
+                'category',
+                'balance_before',
+                'balance_after',
+                'reason',
+                'receipt_reference',
+                'admin_id',
+                'admin_name',
+                'related_transaction_id',
+            ] as $col) {
+                if (array_key_exists($col, $data)) {
+                    $payload[$col] = $data[$col];
+                }
+            }
+        }
+
+        return WalletTransaction::create($payload);
+    }
+
+    /**
+     * Apply period/date filter to a MoneyLedger query using Africa/Cairo calendar boundaries.
      * Supports: today, yesterday, last_7_days, last_30_days, this_month/month, last_month, this_year/year, all, custom.
      */
     public static function applyPeriodFilter(Builder $query, ?string $range, ?string $startDate = null, ?string $endDate = null, string $column = 'money_ledger.occurred_at'): Builder
     {
         $normalized = strtolower(trim((string) ($range ?? 'all')));
+        $cairoNow = Carbon::now('Africa/Cairo');
 
         switch ($normalized) {
             case 'today':
-                $query->whereDate($column, Carbon::today());
+                $query->whereBetween($column, [
+                    $cairoNow->copy()->startOfDay()->utc(),
+                    $cairoNow->copy()->endOfDay()->utc(),
+                ]);
                 break;
             case 'yesterday':
-                $query->whereDate($column, Carbon::yesterday());
+                $yesterday = $cairoNow->copy()->subDay();
+                $query->whereBetween($column, [
+                    $yesterday->copy()->startOfDay()->utc(),
+                    $yesterday->copy()->endOfDay()->utc(),
+                ]);
                 break;
             case 'last_7_days':
             case 'week':
             case 'this_week':
-                $query->where($column, '>=', Carbon::now()->subDays(7)->startOfDay());
+                $query->where($column, '>=', $cairoNow->copy()->subDays(7)->startOfDay()->utc());
                 break;
             case 'last_30_days':
-                $query->where($column, '>=', Carbon::now()->subDays(30)->startOfDay());
+                $query->where($column, '>=', $cairoNow->copy()->subDays(30)->startOfDay()->utc());
                 break;
             case 'this_month':
             case 'month':
-                $query->whereMonth($column, Carbon::now()->month)
-                      ->whereYear($column, Carbon::now()->year);
+                $query->whereBetween($column, [
+                    $cairoNow->copy()->startOfMonth()->utc(),
+                    $cairoNow->copy()->endOfMonth()->utc(),
+                ]);
                 break;
             case 'last_month':
-                $lastMonth = Carbon::now()->subMonth();
-                $query->whereMonth($column, $lastMonth->month)
-                      ->whereYear($column, $lastMonth->year);
+                $lastMonth = $cairoNow->copy()->subMonthNoOverflow();
+                $query->whereBetween($column, [
+                    $lastMonth->copy()->startOfMonth()->utc(),
+                    $lastMonth->copy()->endOfMonth()->utc(),
+                ]);
                 break;
             case 'this_year':
             case 'year':
-                $query->whereYear($column, Carbon::now()->year);
+                $query->whereBetween($column, [
+                    $cairoNow->copy()->startOfYear()->utc(),
+                    $cairoNow->copy()->endOfYear()->utc(),
+                ]);
                 break;
             case 'custom':
                 if ($startDate) {
-                    $query->whereDate($column, '>=', Carbon::parse($startDate));
+                    $query->where($column, '>=', Carbon::parse($startDate, 'Africa/Cairo')->startOfDay()->utc());
                 }
                 if ($endDate) {
-                    $query->whereDate($column, '<=', Carbon::parse($endDate));
+                    $query->where($column, '<=', Carbon::parse($endDate, 'Africa/Cairo')->endOfDay()->utc());
                 }
                 break;
             case 'all':
             case 'all_time':
             default:
                 if ($startDate) {
-                    $query->whereDate($column, '>=', Carbon::parse($startDate));
+                    $query->where($column, '>=', Carbon::parse($startDate, 'Africa/Cairo')->startOfDay()->utc());
                 }
                 if ($endDate) {
-                    $query->whereDate($column, '<=', Carbon::parse($endDate));
+                    $query->where($column, '<=', Carbon::parse($endDate, 'Africa/Cairo')->endOfDay()->utc());
                 }
                 break;
         }

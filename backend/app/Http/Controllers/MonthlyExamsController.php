@@ -263,6 +263,13 @@ class MonthlyExamsController extends Controller
                     'status' => 'paid',
                 ]);
 
+                $fundingSource = (new \App\Services\FinancialReconciliationService())->inferFundingSourceForPurchase(
+                    (int) $user->id,
+                    'wallet',
+                    null,
+                    $amountPiasters
+                );
+
                 \App\Services\MoneyLedgerService::recordEvent([
                     'event_type' => 'exam_sale',
                     'amount_paid_piasters' => $amountPiasters,
@@ -273,6 +280,7 @@ class MonthlyExamsController extends Controller
                     'student_id' => $user->id,
                     'exam_id' => $exam->id,
                     'payment_method' => 'wallet',
+                    'funding_source' => $fundingSource,
                     'source_table' => 'exam_purchases',
                     'source_id' => $examPurchase->id,
                     'description' => 'شراء امتحان شهري: ' . $exam->title,

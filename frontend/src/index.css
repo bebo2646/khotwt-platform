@@ -525,6 +525,7 @@ html {
   min-height: calc(var(--vh, 1vh) * 100);
   -webkit-overflow-scrolling: touch;
   overflow-x: hidden;
+  overflow-x: clip;
   overflow-y: auto;
   touch-action: auto;
 }
@@ -536,6 +537,7 @@ body,
   min-height: 100%;
   min-height: calc(var(--vh, 1vh) * 100);
   overflow-x: hidden;
+  overflow-x: clip;
   overflow-y: visible;
   touch-action: auto;
 }
@@ -853,9 +855,9 @@ body {
     padding-right: env(safe-area-inset-right, 0px);
   }
 
-  /* Make header navigation feel like a native app titlebar */
-  header, nav {
-    padding-top: env(safe-area-inset-top, 0px);
+  /* Make header navigation feel like a native app titlebar (avoid double-padding nav inside header) */
+  header {
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
     user-select: none;
     -webkit-user-select: none;
   }
@@ -963,16 +965,19 @@ html, body {
 .max-w-7xl {
   max-width: 1600px !important;
   width: 100% !important;
-  margin-left: auto !important;
-  margin-right: auto !important;
-  padding-left: 24px !important;
-  padding-right: 24px !important;
+  margin-inline: auto !important;
+  padding-inline: 16px !important;
+}
+
+@media (min-width: 640px) {
+  .max-w-7xl {
+    padding-inline: 24px !important;
+  }
 }
 
 @media (min-width: 1024px) {
   .max-w-7xl {
-    padding-left: 32px !important;
-    padding-right: 32px !important;
+    padding-inline: 32px !important;
   }
 }
 
@@ -983,9 +988,11 @@ html, body {
   box-shadow: var(--card-shadow);
 }
 
-/* Spacing and gap consistency */
-.gap-6, .gap-8, .gap-x-6, .gap-y-6, .gap-x-8, .gap-y-8 {
-  gap: 24px !important;
+/* Spacing and gap consistency (preserve mobile reduction under 640px) */
+@media (min-width: 641px) {
+  .gap-6, .gap-8, .gap-x-6, .gap-y-6, .gap-x-8, .gap-y-8 {
+    gap: 24px !important;
+  }
 }
 
 /* Button border radius consistency */
@@ -1287,15 +1294,13 @@ button, .glow-btn, a[class*="bg-brand-primary"], .px-4.py-2.bg-brand-primary {
 [data-sonner-toaster],
 [data-toast-container],
 .toast-container,
-.fixed.top-6.left-4.right-4,
-.fixed.bottom-6.left-4 {
+.fixed.top-6.left-4.right-4 {
   pointer-events: none !important;
 }
 
 [data-sonner-toast],
 .toast-item,
-.fixed.top-6.left-4.right-4 > *,
-.fixed.bottom-6.left-4 > * {
+.fixed.top-6.left-4.right-4 > * {
   pointer-events: auto !important;
 }
 

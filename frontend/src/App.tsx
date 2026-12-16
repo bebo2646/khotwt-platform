@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useSearchParams } from 'react-router-dom'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -42,7 +42,6 @@ const TeacherProfile = React.lazy(() => import('./pages/TeacherProfile'))
 const ChangePassword = React.lazy(() => import('./pages/ChangePassword'))
 const ResetPassword = React.lazy(() => import('./pages/ResetPassword'))
 const ForgotPassword = React.lazy(() => import('./pages/ForgotPassword'))
-const ConnectTelegram = React.lazy(() => import('./pages/ConnectTelegram'))
 const NotFound = React.lazy(() => import('./pages/NotFound'))
 const ServerError = React.lazy(() => import('./pages/ServerError'))
 const Maintenance = React.lazy(() => import('./pages/Maintenance'))
@@ -74,6 +73,23 @@ const TeacherVideosManager = React.lazy(() => import('./pages/teacher/VideosMana
 const ManageBundles = React.lazy(() => import('./pages/teacher/ManageBundles'))
 const TeacherMonthlyExams = React.lazy(() => import('./pages/admin/MonthlyExamsManagement'))
 
+// Legacy /connect-telegram redirect: never 404s; sends new_account links to dashboard and optional linking links to profile settings
+function ConnectTelegramRedirect() {
+  const user = useAuthStore((state) => state.user)
+  const [searchParams] = useSearchParams()
+
+  if (user?.role === 'admin' || user?.is_super_admin || user?.is_super) {
+    return <Navigate to="/admin/dashboard" replace />
+  }
+  if (user?.role === 'teacher') {
+    return <Navigate to="/teacher/dashboard" replace />
+  }
+  if (searchParams.get('new_account') === 'true') {
+    return <Navigate to="/student/dashboard" replace />
+  }
+  return <Navigate to="/student/profile" replace />
+}
+
 // Role-gated Admin Route wrapper: renders identical 404 page without loading admin bundle for guests/non-admins
 function AdminRouteGate() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn)
@@ -94,14 +110,14 @@ function AdminRouteGate() {
 // Main Layout Wrapper
 function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen w-full max-w-full overflow-x-hidden pt-[92px] bg-[var(--bg-color)] text-[var(--text-color)] relative selection:bg-[#6D5DFC]/30 selection:text-white transition-colors duration-200">
+    <div className="flex flex-col min-h-screen w-full max-w-full overflow-x-clip pt-[76px] sm:pt-[88px] bg-[var(--bg-color)] text-[var(--text-color)] relative selection:bg-[#6D5DFC]/30 selection:text-white transition-colors duration-200">
       {/* Fixed Ambient Blurred Background Orbs */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10" aria-hidden="true">
-        <div className="absolute -top-[10%] -right-[5%] w-[600px] h-[600px] rounded-full bg-[var(--primary-color)] opacity-20 blur-[130px]" />
-        <div className="absolute top-[40%] -left-[10%] w-[500px] h-[500px] rounded-full bg-[var(--accent-color)] opacity-15 blur-[140px]" />
+        <div className="absolute -top-[10%] -right-[5%] w-[min(600px,100vw)] h-[min(600px,100vw)] rounded-full bg-[var(--primary-color)] opacity-20 blur-[130px]" />
+        <div className="absolute top-[40%] -left-[10%] w-[min(500px,100vw)] h-[min(500px,100vw)] rounded-full bg-[var(--accent-color)] opacity-15 blur-[140px]" />
       </div>
       <Navbar />
-      <main className="flex-grow w-full max-w-full min-w-0 overflow-x-hidden">
+      <main className="flex-grow w-full max-w-full min-w-0 overflow-x-clip">
         {children}
       </main>
       <Footer />
@@ -181,10 +197,16 @@ function App() {
 
     window.addEventListener('elm_must_change_password', handleForcePasswordChange)
 
-    const handleSessionInvalid = () => {
+    const handleSessionInvalid = (event: Event) => {
+      const reason = (event as CustomEvent<{ reason?: 'other_device' | 'expired' }>)?.detail?.reason || 'expired'
       useAuthStore.getState().logout()
+      if (reason === 'other_device') {
+        try {
+          sessionStorage.setItem('elm_session_kicked_once', 'other_device')
+        } catch {}
+      }
       if (window.location.pathname !== '/login') {
-        window.location.href = '/login?session_invalid=true'
+        window.location.href = '/login'
       }
     }
 
@@ -323,15 +345,24 @@ function App() {
           const res = await API.get('/auth/check-session')
           if (res.data && res.data.valid === false) {
             useAuthStore.getState().logout()
+            try {
+              sessionStorage.setItem('elm_session_kicked_once', 'other_device')
+            } catch {}
             if (window.location.pathname !== '/login') {
-              window.location.href = '/login?session_invalid=true'
+              window.location.href = '/login'
             }
           }
         } catch (err: any) {
           if (err.response && err.response.status === 401) {
+            const isOtherDevice = err.response?.data?.code === 'SESSION_EXPIRED' || err.response?.data?.code === 'SESSION_INVALID'
             useAuthStore.getState().logout()
+            if (isOtherDevice) {
+              try {
+                sessionStorage.setItem('elm_session_kicked_once', 'other_device')
+              } catch {}
+            }
             if (window.location.pathname !== '/login') {
-              window.location.href = '/login?session_invalid=true'
+              window.location.href = '/login'
             }
           }
         }
@@ -410,10 +441,10 @@ function App() {
         <Route path="/forgot-password" element={<Layout><ForgotPassword /></Layout>} />
         <Route path="/reset-password" element={<Layout><ResetPassword /></Layout>} />
 
-        {/* Telegram Connect / Onboarding (any auth role) */}
+        {/* Legacy Telegram Connect route: redirects without 404 (optional linking lives in /student/profile) */}
         <Route path="/connect-telegram" element={
           <ProtectedRoute>
-            <Layout><ConnectTelegram /></Layout>
+            <ConnectTelegramRedirect />
           </ProtectedRoute>
         } />
 

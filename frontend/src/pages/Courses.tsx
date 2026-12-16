@@ -8,7 +8,8 @@ import PackageCard from '../components/ui/PackageCard'
 import SEO from '../components/SEO'
 import { useAuthStore } from '../store/authStore'
 import { useTaxonomyStore } from '../store/taxonomyStore'
-import { toArabicNumerals } from '../utils/formatters'
+import { toArabicNumerals, formatSubjectName, formatGradeName } from '../utils/formatters'
+import { SITE_URL, BRAND_FULL_AR } from '../config/site'
 
 interface CourseItem {
   id: number
@@ -235,13 +236,31 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
   }, [courses, resolvedCategory, departments])
 
   const activeCategoryTitle = dynamicCategories.find(c => c.key === resolvedCategory)?.label || 'الكورسات'
+  const activeSubjectLabel = resolvedSubject ? formatSubjectName(resolvedSubject) : ''
+  const activeGradeLabel = resolvedGrade ? (getGradeName(resolvedGrade) !== resolvedGrade ? getGradeName(resolvedGrade) : formatGradeName(resolvedGrade)) : ''
+
+  const dynamicSeoTitle = activeSubjectLabel
+    ? `كورسات مادة ${activeSubjectLabel} | ${BRAND_FULL_AR}`
+    : activeGradeLabel
+    ? `كورسات ${activeGradeLabel} | ${BRAND_FULL_AR}`
+    : `الكورسات والمراجعات | ${BRAND_FULL_AR}`
+
+  const dynamicSeoDesc = activeSubjectLabel
+    ? `تصفح أفضل كورسات وشروحات مادة ${activeSubjectLabel} للثانوية العامة والإعدادية مع نخبة المعلمين واختبارات دورية على ${BRAND_FULL_AR}.`
+    : activeGradeLabel
+    ? `جميع كورسات ومراجعات ${activeGradeLabel} في مختلف المواد الدراسية مع نخبة المعلمين وتصحيح فوري للامتحانات على ${BRAND_FULL_AR}.`
+    : `تصفح الكورسات والمراجعات الشاملة للثانوية العامة والإعدادية والمجالات المتخصصة مع نخبة المعلمين على ${BRAND_FULL_AR} التعليمية.`
+
+  const dynamicCanonical = typeof window !== 'undefined'
+    ? `${SITE_URL}${window.location.pathname}`
+    : `${SITE_URL}/courses`
 
   return (
-    <div className="w-full text-right py-10" dir="rtl">
+    <div className="w-full text-right py-6 sm:py-10" dir="rtl">
       <SEO 
-        title={`${coursesPageHeading || 'كورسات منصة خطوتك'} | تصفح الكورسات والمناهج`}
-        description={coursesPageDescription || 'اختار الكورس اللي يناسبك وابدأ رحلتك.. خطوتك الجاية أهم'}
-        keywords="كورسات منصة خطوتك, دورات تدريبية, شروحات ثانوية عامة, تعلم البرمجة من الصفر"
+        title={dynamicSeoTitle}
+        description={dynamicSeoDesc}
+        canonicalUrl={dynamicCanonical}
       />
 
       <div className="max-w-[1180px] mx-auto px-4 sm:px-6 space-y-10">
@@ -370,11 +389,14 @@ export default function Courses({ subjectDefault, gradeDefault }: CoursesProps =
                   className="w-full bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-xs text-[var(--text-color)] appearance-none focus:outline-none focus:border-[var(--primary-color)] cursor-pointer"
                 >
                   <option value="">جميع المعلمين</option>
-                  {teachersList.map((t) => (
-                    <option key={t.id} value={String(t.id)}>
-                      {t.name}{t.subject ? ` — ${t.subject}` : ''}
-                    </option>
-                  ))}
+                  {teachersList.map((t) => {
+                    const subj = formatSubjectName(t.subject)
+                    return (
+                      <option key={t.id} value={String(t.id)}>
+                        {t.name}{subj ? ` — ${subj}` : ''}
+                      </option>
+                    )
+                  })}
                 </select>
                 <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)] pointer-events-none" />
               </div>

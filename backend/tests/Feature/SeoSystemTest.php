@@ -182,6 +182,7 @@ class SeoSystemTest extends TestCase
         $this->assertStringContainsString('Disallow: /api/*', $content);
         $this->assertStringContainsString('Disallow: /teacher/dashboard', $content);
 
-        $this->assertStringContainsString('Sitemap: https://khotwtak.com/sitemap.xml', $content);
+        $this->assertStringContainsString('Disallow: /connect-telegram', $content);
+        $this->assertStringContainsString('Sitemap: https://manst-khatwtak.vercel.app/sitemap.xml', $content);
     }
 }

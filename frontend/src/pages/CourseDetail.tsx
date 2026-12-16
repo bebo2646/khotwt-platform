@@ -13,9 +13,16 @@ import ExamPlayer from './student/ExamPlayer'
 import ExamResults from './student/ExamResults'
 import { formatDurationArabic, formatWatchedTimeArabic } from '../utils/video'
 import { useTaxonomyStore } from '../store/taxonomyStore'
-import { ensureHttps } from '../utils/urls'
-import { toArabicNumerals, formatCurrencyEGP } from '../utils/formatters'
+import {
+  toArabicNumerals,
+  formatCurrencyEGP,
+  formatSubjectName,
+  formatGradeName,
+  isIncompleteOrTestCourse,
+} from '../utils/formatters'
 import { useSubmitGuard } from '../hooks/useSubmitGuard'
+import { SafeAvatar, SafeCourseCover } from '../components/ui/MediaPlaceholders'
+import { SITE_URL, BRAND_FULL_AR, toAbsoluteUrl } from '../config/site'
 
 interface CourseItem {
   id: number
@@ -1307,25 +1314,41 @@ export default function CourseDetail() {
     return 'عارض المحاضرة النشطة';
   };
 
+  const courseDisplaySubject = formatSubjectName(course.subject, { fallback: 'المادة الدراسية' })
+  const courseDisplayGrade = formatGradeName(course.grade) || useTaxonomyStore.getState().getGradeName(course.grade) || course.grade
+  const courseSlugOrId = encodeURIComponent(String(course.slug || course.id))
+  const courseCanonical = `${SITE_URL}/course/${courseSlugOrId}`
+  const teacherCanonical = `${SITE_URL}/teacher/${encodeURIComponent(String(course.teacher.slug || course.teacher.id))}`
+  const isNoindexCourse = isIncompleteOrTestCourse(course)
+  const courseMetaDesc = (course.description && course.description.trim().length >= 25)
+    ? `${course.description.trim().slice(0, 120)} — كورس ${courseDisplaySubject} مع ${course.teacher.name} على ${BRAND_FULL_AR}.`
+    : `كورس ${course.title} لمادة ${courseDisplaySubject}${courseDisplayGrade ? ` (${courseDisplayGrade})` : ''} مع ${course.teacher.name} على ${BRAND_FULL_AR} التعليمية.`
+
+  const previewLessons = units.flatMap((u) => (u.lessons || []).map((l) => l.title)).filter(Boolean).slice(0, 3)
+
   return (
-    <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-4 py-8 sm:py-12 space-y-8 sm:space-y-12 overflow-x-hidden">
+    <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-4 pt-4 pb-10 sm:pt-8 sm:pb-12 space-y-6 sm:space-y-10 overflow-x-clip">
       <SEO 
-        title={`${course.title} - ${SUBJECTS_TRANSLATION[course.subject] || course.subject} مع ${course.teacher.name}`}
-        description={`${course.description || `كورس ومحاضرات مادة ${SUBJECTS_TRANSLATION[course.subject] || course.subject} لطلاب ${useTaxonomyStore.getState().getGradeName(course.grade) || course.grade} مع الأستاذ ${course.teacher.name} على منصة خطوتك التعليمية.`}`}
-        keywords={`${course.title}, كورس ${SUBJECTS_TRANSLATION[course.subject] || course.subject}, ${course.teacher.name}, منصة خطوتك`}
+        title={`${course.title} – ${course.teacher.name} | ${BRAND_FULL_AR}`}
+        description={courseMetaDesc}
+        ogType="article"
         ogImage={course.cover_image}
-        canonicalUrl={typeof window !== 'undefined' ? `${window.location.origin}/course/${encodeURIComponent(String(course.slug || course.id))}` : `https://khotwtak.com/course/${encodeURIComponent(String(course.slug || course.id))}`}
-        schema={{
+        canonicalUrl={courseCanonical}
+        noindex={isNoindexCourse}
+        schema={isNoindexCourse ? undefined : {
           "@context": "https://schema.org",
           "@graph": [
             {
               "@type": "Course",
+              "@id": `${courseCanonical}#course`,
               "name": course.title,
-              "description": course.description || `كورس ${course.title} مع الأستاذ ${course.teacher.name}`,
+              "description": courseMetaDesc,
+              "url": courseCanonical,
               "provider": {
                 "@type": "EducationalOrganization",
-                "name": "منصة خطوتك التعليمية",
-                "url": "https://khotwtak.com"
+                "@id": `${SITE_URL}/#organization`,
+                "name": BRAND_FULL_AR,
+                "url": SITE_URL
               },
               "hasCourseInstance": {
                 "@type": "CourseInstance",
@@ -1333,15 +1356,16 @@ export default function CourseDetail() {
                 "instructor": {
                   "@type": "Person",
                   "name": course.teacher.name,
-                  "url": `https://khotwtak.com/teacher/${encodeURIComponent(String(course.teacher.slug || course.teacher.id))}`,
-                  "image": course.teacher.avatar ? (course.teacher.avatar.startsWith('http') ? course.teacher.avatar : `https://khotwtak.com${course.teacher.avatar}`) : undefined
+                  "url": teacherCanonical,
+                  ...(course.teacher.avatar ? { "image": toAbsoluteUrl(course.teacher.avatar) } : {})
                 }
               },
               "offers": {
                 "@type": "Offer",
                 "price": String(getCourseDisplayPrice(course).finalPrice || 0),
                 "priceCurrency": "EGP",
-                "category": "Paid"
+                "availability": "https://schema.org/InStock",
+                "url": courseCanonical
               }
             },
             {
@@ -1351,19 +1375,19 @@ export default function CourseDetail() {
                   "@type": "ListItem",
                   "position": 1,
                   "name": "الرئيسية",
-                  "item": "https://khotwtak.com"
+                  "item": `${SITE_URL}/`
                 },
                 {
                   "@type": "ListItem",
                   "position": 2,
                   "name": "الكورسات",
-                  "item": "https://khotwtak.com/courses"
+                  "item": `${SITE_URL}/courses`
                 },
                 {
                   "@type": "ListItem",
                   "position": 3,
                   "name": course.title,
-                  "item": `https://khotwtak.com/course/${encodeURIComponent(String(course.slug || course.id))}`
+                  "item": courseCanonical
                 }
               ]
             }
@@ -1372,7 +1396,7 @@ export default function CourseDetail() {
       />
       
       {/* Visual Breadcrumbs */}
-      <div className="flex items-center gap-2.5 sm:gap-3 text-xs text-[var(--text-muted)] font-medium pb-2 select-none w-full max-w-full min-w-0 overflow-hidden" aria-label="Breadcrumb">
+      <nav className="flex items-center gap-2.5 sm:gap-3 text-xs text-[var(--text-muted)] font-medium pb-1 select-none w-full max-w-full min-w-0 overflow-hidden" aria-label="مسار التصفح">
         <button
           type="button"
           onClick={() => navigate('/courses')}
@@ -1382,13 +1406,15 @@ export default function CourseDetail() {
           <span>العودة</span>
         </button>
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+          <Link to="/" className="hover:text-[var(--accent-color)] transition-colors shrink-0 hidden sm:inline">الرئيسية</Link>
+          <span className="shrink-0 hidden sm:inline">/</span>
           <Link to="/courses" className="hover:text-[var(--accent-color)] transition-colors shrink-0">الكورسات</Link>
           <span className="shrink-0">/</span>
-          <span className="text-[var(--text-muted)] shrink-0">{SUBJECTS_TRANSLATION[course.subject] || course.subject}</span>
+          <span className="text-[var(--text-muted)] shrink-0">{courseDisplaySubject}</span>
           <span className="shrink-0">/</span>
           <span className="text-[var(--text-color)] font-bold truncate min-w-0 flex-1" title={course.title}>{course.title}</span>
         </div>
-      </div>
+      </nav>
 
       {/* Dynamic Content Viewer Area */}
       {isEnrolled && (effectiveVideoId || pdfId) && (
@@ -1625,21 +1651,24 @@ export default function CourseDetail() {
               )}
 
               {/* Mini Teacher Card */}
-              <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-4 flex items-center justify-between gap-4 mt-4">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4 mt-4">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[var(--accent-color)] to-[var(--primary-color)] p-[2px] shrink-0 overflow-hidden shadow-md">
-                    {course.teacher.avatar ? (
-                      <img src={course.teacher.avatar} alt={course.teacher.name} className="w-full h-full rounded-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full rounded-full bg-[var(--card-bg)] flex items-center justify-center text-[var(--text-color)] font-black text-sm">
-                        {course.teacher.name?.charAt(0) || 'م'}
-                      </div>
-                    )}
+                    <SafeAvatar
+                      src={course.teacher.avatar}
+                      name={course.teacher.name}
+                      id={course.teacher.id}
+                      width={48}
+                      height={48}
+                      className="w-full h-full rounded-full"
+                      imgClassName="w-full h-full rounded-full object-cover object-top"
+                      textClassName="text-sm"
+                    />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h4 className="font-bold text-sm text-[var(--text-color)] truncate">{course.teacher.name}</h4>
                     <p className="text-xs text-[var(--text-muted)] truncate">
-                      {SUBJECTS_TRANSLATION[course.subject] ? `مدرس ${SUBJECTS_TRANSLATION[course.subject]}` : 'معلم معتمد'}
+                      {courseDisplaySubject ? `مدرس ${courseDisplaySubject}` : 'معلم معتمد'}
                     </p>
                   </div>
                 </div>
@@ -1679,22 +1708,26 @@ export default function CourseDetail() {
 
         </div>
 
-        {/* LEFT COLUMN: Sticky Purchase Box (Spec: 400px wide, sticky) */}
-        <div className="lg:col-span-5 xl:col-span-4 sticky top-24 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] overflow-hidden p-6 space-y-5 shadow-2xl">
+        {/* LEFT COLUMN: Sticky Purchase Box on desktop only */}
+        <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 min-w-0 max-w-full bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[26px] overflow-hidden p-5 sm:p-6 space-y-5 shadow-2xl">
           
           {/* Course Poster */}
           <div className="relative w-full h-[170px] rounded-2xl overflow-hidden bg-gradient-to-br from-[#4a2ee0] to-[#1a1440] flex items-center justify-center p-4 text-center border border-white/10">
-            {course.cover_image && (
-              <img
-                src={typeof ensureHttps === 'function' ? ensureHttps(course.cover_image) : (course.cover_image || '')}
-                alt={course.title}
-                className="absolute inset-0 w-full h-full object-cover opacity-30"
-              />
-            )}
+            <SafeCourseCover
+              src={course.cover_image}
+              title={course.title}
+              id={course.id}
+              width={640}
+              height={340}
+              loading="eager"
+              fetchPriority="high"
+              className="absolute inset-0 w-full h-full opacity-40"
+              imgClassName="absolute inset-0 w-full h-full object-cover opacity-35"
+            />
             
             {/* Category Badge top right */}
-            <div className="absolute top-3 right-3 px-3 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-black text-[#40c9ff]">
-              {SUBJECTS_TRANSLATION[course.subject] || course.subject || 'برمجة'}
+            <div className="absolute top-3 right-3 px-3 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-black text-[#40c9ff] z-10">
+              {courseDisplaySubject}
             </div>
 
             {/* Discount Tag top left */}
@@ -1738,22 +1771,33 @@ export default function CourseDetail() {
             );
           })()}
 
-          {/* Lessons Feature Preview */}
+          {/* Lessons Feature Preview (Real course lessons/highlights) */}
           <div className="space-y-2 pt-2 border-t border-[var(--border-color)]">
-            <span className="text-xs font-black text-[var(--text-color)] block">الدروس:</span>
+            <span className="text-xs font-black text-[var(--text-color)] block">محتوى الكورس:</span>
             <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
-                <span className="truncate">المحاضرة الأولى - مقدمة وتنزيل الأدوات</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
-                <span className="truncate">المحاضرة الثانية - المتغيرات وأنواع البيانات</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
-                <span className="truncate">جروب مشتركين في الكورس للدعم الفني</span>
-              </div>
+              {previewLessons.length > 0 ? (
+                previewLessons.map((lessonTitle, idx) => (
+                  <div key={idx} className="flex items-center gap-2 min-w-0">
+                    <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span className="truncate">{lessonTitle}</span>
+                  </div>
+                ))
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span className="truncate">محاضرات فيديو مسجلة بجودة عالية</span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span className="truncate">اختبارات دورية وتقييم فوري للدرجات</span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-4 h-4 rounded-full bg-[var(--card-inner-bg)] border border-[var(--accent-color)]/40 flex items-center justify-center text-[var(--accent-color)] text-[10px] shrink-0 font-bold">✓</span>
+                    <span className="truncate">متابعة مستمرة وملخصات PDF</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -1792,16 +1836,16 @@ export default function CourseDetail() {
             </button>
           )}
 
-          {/* Mini Stats Bar */}
+          {/* Mini Stats Bar (Truthful real counts from course content) */}
           <div className="grid grid-cols-3 divide-x divide-x-reverse divide-[var(--border-color)] text-center pt-3 border-t border-[var(--border-color)] text-xs font-bold text-[var(--text-secondary)]">
             <div>
-              <span className="text-[var(--accent-color)] font-black">{toArabicNumerals(displayVideosCount || 24)}</span> محاضرة
+              <span className="text-[var(--accent-color)] font-black">{toArabicNumerals(displayUnitsCount)}</span> وحدة
             </div>
             <div>
-              <span className="text-[var(--accent-color)] font-black">٣</span> شهور
+              <span className="text-[var(--accent-color)] font-black">{toArabicNumerals(displayVideosCount || displayLessonsCount)}</span> محاضرة
             </div>
             <div>
-              <span className="text-[#40c9ff] font-black">+٥٠٠</span> طالب
+              <span className="text-[#40c9ff] font-black">{toArabicNumerals(displayExamsCount)}</span> امتحان
             </div>
           </div>
 
@@ -1871,17 +1915,20 @@ export default function CourseDetail() {
                   
                   {/* Thumbnail area */}
                   <div className="aspect-video w-full bg-brand-surface relative overflow-hidden">
-                    <img 
-                      src={thumbnailToUse} 
-                      alt={pkg.title} 
-                      loading="lazy"
-                      decoding="async"
-                      className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500" 
+                    <SafeCourseCover
+                      src={pkg.package_thumbnail || pkg.cover_image || course?.cover_image}
+                      title={pkg.title}
+                      id={pkg.id}
+                      subjectLabel={courseDisplaySubject}
+                      width={640}
+                      height={360}
+                      className="w-full h-full"
+                      imgClassName="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
                     />
                     
                     {/* Subject Overlay Badge */}
                     <div className="absolute top-3 right-3 px-3 py-1 bg-black/80 text-white rounded-full text-[10px] font-black tracking-wide border border-white/10">
-                      {SUBJECTS_TRANSLATION[course?.subject || ''] || course?.subject || ''}
+                      {courseDisplaySubject}
                     </div>
 
                     {/* Package Label Overlay */}
@@ -1899,13 +1946,15 @@ export default function CourseDetail() {
                         title={`عرض الملف الشخصي للأستاذ ${course?.teacher?.name}`}
                         className="flex items-center gap-2.5 justify-start group/pkgteacher"
                       >
-                        <div className="h-7 w-7 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center text-xs font-black text-brand-primary overflow-hidden shrink-0">
-                          {course?.teacher?.avatar ? (
-                            <img src={course.teacher.avatar} alt={`صورة المعلم ${course.teacher.name}`} loading="lazy" decoding="async" className="object-cover w-full h-full" />
-                          ) : (
-                            course?.teacher?.name?.charAt(0) || ''
-                          )}
-                        </div>
+                        <SafeAvatar
+                          src={course?.teacher?.avatar}
+                          name={course?.teacher?.name}
+                          id={course?.teacher?.id}
+                          width={28}
+                          height={28}
+                          className="h-7 w-7 rounded-full border border-brand-primary/20"
+                          textClassName="text-xs"
+                        />
                         <span className="text-xs text-text-secondary font-bold group-hover/pkgteacher:text-brand-primary transition-colors">{course?.teacher?.name}</span>
                       </Link>
 

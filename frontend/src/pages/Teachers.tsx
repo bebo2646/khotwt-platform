@@ -2,6 +2,7 @@ import React from 'react'
 import { useSearchParams } from 'react-router-dom'
 import API from '../services/api'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import TeacherCard from '../components/ui/TeacherCard'
 import EmptyState from '../components/EmptyState'
 
@@ -115,9 +116,9 @@ export default function Teachers() {
   return (
     <div className="w-full text-right py-10" dir="rtl">
       <SEO 
-        title="معلمو المنصة | نخبة المعلمين والخبراء"
-        description="نخبة من أفضل المعلمين في كل المجالات على منصة خطوتك.. اختار اللي يناسبك وابدأ معاه."
-        keywords="معلمي منصة خطوتك, مدرسين ثانوية عامة, خبراء برمجة, أساتذة التصميم والتكنولوجيا"
+        title="نخبة المعلمين | منصة خطوتك"
+        description="تعرّف على نخبة المعلمين والمدرسين المعتمدين على منصة خطوتك التعليمية في مواد الثانوية العامة والإعدادية وتصفح كورساتهم ومحاضراتهم."
+        canonicalUrl={`${SITE_URL}/teachers`}
       />
 
       <div className="max-w-[1180px] mx-auto px-4 sm:px-6 space-y-10">

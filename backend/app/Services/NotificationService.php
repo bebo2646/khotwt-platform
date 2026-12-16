@@ -59,27 +59,38 @@ class NotificationService
         });
 
         $query->where(function ($q) use ($user) {
-            // Global notifications
-            $q->where('recipient_type', 'all');
+            // Broadcast notifications only apply if created on or after the user registered
+            $q->where(function ($broadcast) use ($user) {
+                $broadcast->where(function ($types) use ($user) {
+                    $types->where('recipient_type', 'all');
 
-            // Role-specific notifications
+                    if ($user->isStudent()) {
+                        $types->orWhere('recipient_type', 'students');
+                    } elseif ($user->isTeacher()) {
+                        $types->orWhere('recipient_type', 'teachers');
+                    } elseif ($user->isAdmin() || $user->is_super_admin || $user->is_super) {
+                        $types->orWhere('recipient_type', 'teachers')
+                              ->orWhere('recipient_type', 'students')
+                              ->orWhere('recipient_type', 'admin');
+                    }
+                });
+
+                if ($user->created_at) {
+                    $broadcast->where('notifications.created_at', '>=', $user->created_at);
+                }
+            });
+
+            // Direct user-targeted notifications always apply
             if ($user->isStudent()) {
-                $q->orWhere('recipient_type', 'students')
-                  ->orWhere(function ($sub) use ($user) {
-                      $sub->where('recipient_type', 'specific_student')
-                          ->where('recipient_id', $user->id);
-                  });
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('recipient_type', 'specific_student')
+                        ->where('recipient_id', $user->id);
+                });
             } elseif ($user->isTeacher()) {
-                $q->orWhere('recipient_type', 'teachers')
-                  ->orWhere(function ($sub) use ($user) {
-                      $sub->where('recipient_type', 'specific_teacher')
-                          ->where('recipient_id', $user->id);
-                  });
-            } elseif ($user->isAdmin() || $user->is_super_admin || $user->is_super) {
-                // Admins see all notifications
-                $q->orWhere('recipient_type', 'teachers')
-                  ->orWhere('recipient_type', 'students')
-                  ->orWhere('recipient_type', 'admin');
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('recipient_type', 'specific_teacher')
+                        ->where('recipient_id', $user->id);
+                });
             }
         });
 
@@ -115,24 +126,38 @@ class NotificationService
         });
 
         $query->where(function ($q) use ($user) {
-            $q->where('recipient_type', 'all');
+            // Broadcast notifications only count if created on or after the user registered
+            $q->where(function ($broadcast) use ($user) {
+                $broadcast->where(function ($types) use ($user) {
+                    $types->where('recipient_type', 'all');
 
+                    if ($user->isStudent()) {
+                        $types->orWhere('recipient_type', 'students');
+                    } elseif ($user->isTeacher()) {
+                        $types->orWhere('recipient_type', 'teachers');
+                    } elseif ($user->isAdmin() || $user->is_super_admin || $user->is_super) {
+                        $types->orWhere('recipient_type', 'admin')
+                              ->orWhere('recipient_type', 'teachers')
+                              ->orWhere('recipient_type', 'students');
+                    }
+                });
+
+                if ($user->created_at) {
+                    $broadcast->where('notifications.created_at', '>=', $user->created_at);
+                }
+            });
+
+            // Direct user-targeted notifications always count
             if ($user->isStudent()) {
-                $q->orWhere('recipient_type', 'students')
-                  ->orWhere(function ($sub) use ($user) {
-                      $sub->where('recipient_type', 'specific_student')
-                          ->where('recipient_id', $user->id);
-                  });
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('recipient_type', 'specific_student')
+                        ->where('recipient_id', $user->id);
+                });
             } elseif ($user->isTeacher()) {
-                $q->orWhere('recipient_type', 'teachers')
-                  ->orWhere(function ($sub) use ($user) {
-                      $sub->where('recipient_type', 'specific_teacher')
-                          ->where('recipient_id', $user->id);
-                  });
-            } elseif ($user->isAdmin() || $user->is_super_admin || $user->is_super) {
-                $q->orWhere('recipient_type', 'admin')
-                  ->orWhere('recipient_type', 'teachers')
-                  ->orWhere('recipient_type', 'students');
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('recipient_type', 'specific_teacher')
+                        ->where('recipient_id', $user->id);
+                });
             }
         });
 
@@ -141,7 +166,8 @@ class NotificationService
             $subQuery->select(DB::raw(1))
                 ->from('notification_reads')
                 ->whereColumn('notification_reads.notification_id', 'notifications.id')
-                ->where('notification_reads.user_id', $user->id);
+                ->where('notification_reads.user_id', $user->id)
+                ->whereNotNull('notification_reads.read_at');
         });
 
         return $query->count();

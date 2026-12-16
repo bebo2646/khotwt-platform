@@ -268,9 +268,9 @@ export default function PWAManager() {
             </div>
             
             <div className="space-y-1">
-              <h1 className="text-4xl font-black tracking-wider text-[var(--text-color)]">
+              <p className="text-4xl font-black tracking-wider text-[var(--text-color)]">
                 خطوتك
-              </h1>
+              </p>
               <p className="text-[var(--text-secondary)] text-base font-medium tracking-wide">
                 أول خطوة نحو النجاح
               </p>

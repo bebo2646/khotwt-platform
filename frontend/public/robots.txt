@@ -1,15 +1,15 @@
 User-agent: *
 Allow: /
-Allow: /teachers
-Allow: /teacher/*
 Allow: /courses
 Allow: /course/*
-Allow: /monthly-exams
-Allow: /exams
+Allow: /teachers
+Allow: /teacher
+Allow: /teacher/*
 Allow: /departments
 Allow: /departments/*
-Allow: /subject/*
-Allow: /grade/*
+Allow: /monthly-exams
+Allow: /login
+Allow: /register
 Allow: /chemistry
 Allow: /physics
 Allow: /arabic
@@ -18,7 +18,7 @@ Allow: /grade-2-secondary
 Allow: /grade-3-secondary
 Allow: /assets/*
 
-# Disallow private and dashboard routes
+# Disallow private, authenticated, and utility routes
 Disallow: /admin/
 Disallow: /admin/*
 Disallow: /student/
@@ -36,12 +36,16 @@ Disallow: /teacher/monthly-exams
 Disallow: /teacher/videos
 Disallow: /monthly-exams/*/player
 Disallow: /monthly-exams/*/results
+Disallow: /connect-telegram
+Disallow: /change-password
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /pending-approval
+Disallow: /rejected-account
+Disallow: /maintenance
 Disallow: /api/
 Disallow: /api/*
-Disallow: /change-password
-Disallow: /rejected-account
-Disallow: /pending-approval
 
-Sitemap: https://khotwtak.com/sitemap.xml
-Sitemap: https://khotwtak.com/sitemap-teachers.xml
-Sitemap: https://khotwtak.com/sitemap-courses.xml
+Sitemap: https://manst-khatwtak.vercel.app/sitemap.xml
+Sitemap: https://manst-khatwtak.vercel.app/sitemap-teachers.xml
+Sitemap: https://manst-khatwtak.vercel.app/sitemap-courses.xml

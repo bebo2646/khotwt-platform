@@ -1,30 +1,53 @@
 import React from 'react'
 import { useLocation } from 'react-router-dom'
 import SEO from './SEO'
-import { postApprovalPath } from '../utils/teacherRouting'
+
+const PRIVATE_TEACHER_PREFIXES = [
+  '/teacher/dashboard',
+  '/teacher/subscription',
+  '/teacher/courses',
+  '/teacher/bundles',
+  '/teacher/students',
+  '/teacher/exams',
+  '/teacher/revenue',
+  '/teacher/monthly-exams',
+  '/teacher/videos',
+]
+
+const PRIVATE_EXACT_OR_PREFIX_PATHS = [
+  '/admin',
+  '/student',
+  '/change-password',
+  '/connect-telegram',
+  '/pending-approval',
+  '/rejected-account',
+  '/forgot-password',
+  '/reset-password',
+  '/maintenance',
+  '/500',
+]
 
 export default function RobotsTracker() {
   const location = useLocation()
 
-  const isDashboardRoute = React.useMemo(() => {
+  const isPrivateRoute = React.useMemo(() => {
     const path = location.pathname.toLowerCase()
-    const publicTeacherPaths = ['/teacher', '/teacher/register', postApprovalPath()]
-    const isTeacherDashboard =
-      path.startsWith('/teacher/') && !publicTeacherPaths.includes(path)
+    const isPrivateTeacher = PRIVATE_TEACHER_PREFIXES.some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+    )
+    const isPrivateScope = PRIVATE_EXACT_OR_PREFIX_PATHS.some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+    )
+    const isExamAttemptRoute = /^\/monthly-exams\/[^/]+\/(player|results)(\/|$)/.test(path)
 
-    return (
-      path.startsWith('/admin') ||
-      path.startsWith('/student') ||
-      isTeacherDashboard ||
-      path === '/change-password'
-    );
+    return isPrivateTeacher || isPrivateScope || isExamAttemptRoute
   }, [location.pathname])
 
-  if (isDashboardRoute) {
+  if (isPrivateRoute) {
     return (
       <SEO 
-        title="لوحة التحكم" 
-        description="لوحة التحكم الخاصة بمنصة خطوتك التعليمية." 
+        title="منصة خطوتك" 
+        description="صفحة خاصة بحسابك على منصة خطوتك التعليمية." 
         noindex={true} 
       />
     )

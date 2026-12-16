@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import API from '../services/api'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import { useTaxonomyStore, type Department } from '../store/taxonomyStore'
 
 const ICON_COMPONENTS: Record<string, any> = {
@@ -88,8 +89,9 @@ export default function Departments() {
   return (
     <div className="min-h-screen bg-background py-10 space-y-12 text-right" dir="rtl">
       <SEO 
-        title="أقسام المنصة التعليمية | منصة خطوتك"
-        description="استكشف الأقسام والتخصصات التعليمية المختلفة على منصة خطوتك: التعليم المدرسي، البرمجة والتكنولوجيا، التجارة والأعمال، التصميم، اللغات، والتسويق الرقمي."
+        title="الأقسام والمجالات التعليمية | منصة خطوتك"
+        description="استكشف الأقسام والتخصصات التعليمية على منصة خطوتك: التعليم المدرسي للثانوية والإعدادية، البرمجة، الأعمال، التصميم، واللغات."
+        canonicalUrl={`${SITE_URL}/departments`}
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">

@@ -116,13 +116,13 @@ API.interceptors.request.use((config) => {
 
 // Debounced session invalidation dispatcher to prevent repeated cascades on concurrent requests
 let isSessionInvalidating = false
-const dispatchSessionInvalidOnce = () => {
+const dispatchSessionInvalidOnce = (reason: 'other_device' | 'expired' = 'expired') => {
   if (isSessionInvalidating) return
   isSessionInvalidating = true
   setTimeout(() => {
     isSessionInvalidating = false
   }, 3000)
-  window.dispatchEvent(new CustomEvent('elm_session_invalid'))
+  window.dispatchEvent(new CustomEvent('elm_session_invalid', { detail: { reason } }))
 }
 
 // Global response interceptor for handling safe retries, validation/server errors, 401/409/403/503 sessions
@@ -192,12 +192,12 @@ API.interceptors.response.use(
         
         if (data && (data.code === 'SESSION_EXPIRED' || data.code === 'SESSION_INVALID')) {
           useModalStore.getState().showToast('تم تسجيل الدخول من جهاز آخر.', 'error')
-          dispatchSessionInvalidOnce()
+          dispatchSessionInvalidOnce('other_device')
         } else if (hadToken) {
           const isAuthPage = window.location.pathname === '/login' || window.location.pathname === '/register'
           if (!isAuthPage) {
             useModalStore.getState().showToast(data?.message || 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.', 'warning')
-            dispatchSessionInvalidOnce()
+            dispatchSessionInvalidOnce('expired')
           }
         }
       }
@@ -208,7 +208,7 @@ API.interceptors.response.use(
         localStorage.removeItem('session_token')
         localStorage.removeItem('elm_session_token')
         localStorage.removeItem('elm_user')
-        dispatchSessionInvalidOnce()
+        dispatchSessionInvalidOnce('other_device')
       }
 
       if (resStatus === 403 && data.must_change_password) {

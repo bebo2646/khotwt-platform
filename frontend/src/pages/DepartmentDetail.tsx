@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import API from '../services/api'
 import SEO from '../components/SEO'
+import { SITE_URL } from '../config/site'
 import CourseCard from '../components/ui/CourseCard'
 import TeacherCard from '../components/ui/TeacherCard'
 import { useTaxonomyStore, type Department, type AcademicStage } from '../store/taxonomyStore'
@@ -151,11 +152,24 @@ export default function DepartmentDetail() {
     )
   }
 
+  const departmentCanonical = `${SITE_URL}/departments/${encodeURIComponent(String(slug || ''))}`
+  const departmentBreadcrumbSchema = department ? {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+      { '@type': 'ListItem', position: 2, name: 'الأقسام', item: `${SITE_URL}/departments` },
+      { '@type': 'ListItem', position: 3, name: department.name, item: departmentCanonical },
+    ],
+  } : undefined
+
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-background py-10 space-y-12 text-right" dir="rtl">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background py-10 space-y-12 text-right" dir="rtl">
       <SEO 
         title={`${department?.name || 'القسم'} | منصة خطوتك`}
-        description={department?.description || `تصفح كورسات ومعلمي قسم ${department?.name} على منصة خطوتك التعليمية.`}
+        description={department?.description || `تصفح كورسات ومعلمي قسم ${department?.name || ''} على منصة خطوتك التعليمية في مصر.`}
+        canonicalUrl={departmentCanonical}
+        schema={departmentBreadcrumbSchema}
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">

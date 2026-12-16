@@ -21,9 +21,56 @@ class SitemapController extends Controller
         }
         $host = $request->getSchemeAndHttpHost();
         if (str_contains($host, 'localhost') || str_contains($host, '127.0.0.1') || str_contains($host, 'railway.app')) {
-            return 'https://khotwtak.com';
+            return 'https://manst-khatwtak.vercel.app';
         }
         return rtrim($host, '/');
+    }
+
+    /**
+     * Exclude obvious test/placeholder courses from sitemaps without deleting DB records.
+     */
+    protected function isIncompleteOrTestCourse(Course $course): bool
+    {
+        $title = trim(preg_replace('/\s+/', ' ', (string) ($course->title ?? '')));
+        $desc = trim(preg_replace('/\s+/', ' ', (string) ($course->description ?? '')));
+        $teacherName = trim(preg_replace('/\s+/', ' ', (string) ($course->teacher->name ?? '')));
+
+        if (mb_strlen($title) < 3 || preg_match('/^[\d\s\-_.]+$/', $title)) {
+            return true;
+        }
+        if (preg_match('/(^|\s)(test|testing|dummy|placeholder|تيست)(\s|$)/iu', $title . ' ' . $desc . ' ' . $teacherName)) {
+            return true;
+        }
+        if ($desc !== '' && preg_match('/^[\d\s\-_.]+$/', $desc)) {
+            return true;
+        }
+        if (!preg_match('/[\x{0600}-\x{06FF}]/u', $title) && mb_strlen($title) <= 6 && mb_strlen($desc) < 15) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Exclude obvious test/placeholder teacher profiles from sitemaps without deleting DB records.
+     */
+    protected function isIncompleteOrTestTeacher(User $teacher): bool
+    {
+        $name = trim(preg_replace('/\s+/', ' ', (string) ($teacher->name ?? '')));
+        $bio = trim(preg_replace('/\s+/', ' ', (string) ($teacher->bio ?? '')));
+        $exp = trim(preg_replace('/\s+/', ' ', (string) ($teacher->experience ?? '')));
+
+        if (mb_strlen($name) < 3 || preg_match('/^[\d\s\-_.]+$/', $name)) {
+            return true;
+        }
+        if (preg_match('/(^|\s)(test|testing|dummy|placeholder|تيست)(\s|$)/iu', $name . ' ' . $bio)) {
+            return true;
+        }
+        $bioDigits = $bio !== '' && preg_match('/^[\d\s\-_.]+$/', $bio);
+        $expDigits = $exp !== '' && preg_match('/^[\d\s\-_.]+$/', $exp);
+        if (($bioDigits || $expDigits) && empty($teacher->avatar)) {
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -60,8 +107,10 @@ class SitemapController extends Controller
             $staticUrls[] = ['loc' => "/grade/{$grade}", 'freq' => 'weekly', 'priority' => '0.7'];
         }
 
-        $teachers = User::where('role', 'teacher')->where('status', 'active')->get();
-        $courses = Course::where('is_published', true)->get();
+        $teachers = User::where('role', 'teacher')->where('status', 'active')->get()
+            ->reject(fn (User $t) => $this->isIncompleteOrTestTeacher($t));
+        $courses = Course::with('teacher')->where('is_published', true)->get()
+            ->reject(fn (Course $c) => $this->isIncompleteOrTestCourse($c));
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
@@ -106,7 +155,8 @@ class SitemapController extends Controller
     public function teachers(Request $request)
     {
         $host = $this->getFrontendHost($request);
-        $teachers = User::where('role', 'teacher')->where('status', 'active')->get();
+        $teachers = User::where('role', 'teacher')->where('status', 'active')->get()
+            ->reject(fn (User $t) => $this->isIncompleteOrTestTeacher($t));
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
@@ -131,7 +181,8 @@ class SitemapController extends Controller
     public function courses(Request $request)
     {
         $host = $this->getFrontendHost($request);
-        $courses = Course::where('is_published', true)->get();
+        $courses = Course::with('teacher')->where('is_published', true)->get()
+            ->reject(fn (Course $c) => $this->isIncompleteOrTestCourse($c));
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
@@ -198,7 +249,10 @@ class SitemapController extends Controller
         $content .= "Disallow: /monthly-exams/*/results\n";
         $content .= "Disallow: /api/\n";
         $content .= "Disallow: /api/*\n";
+        $content .= "Disallow: /connect-telegram\n";
         $content .= "Disallow: /change-password\n";
+        $content .= "Disallow: /forgot-password\n";
+        $content .= "Disallow: /reset-password\n";
         $content .= "Disallow: /rejected-account\n";
         $content .= "Disallow: /pending-approval\n";
         $content .= "\n";

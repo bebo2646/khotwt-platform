@@ -27,6 +27,12 @@ class MoneyLedger extends Model
         'subscription_payment_id',
         'subscription_invoice_id',
         'payment_method',
+        'funding_source',
+        'is_test',
+        'is_void',
+        'void_reason',
+        'voided_by',
+        'voided_at',
         'source_table',
         'source_id',
         'idempotency_key',
@@ -42,6 +48,9 @@ class MoneyLedger extends Model
         'teacher_share' => 'decimal:2',
         'platform_share' => 'decimal:2',
         'commission_rate' => 'decimal:2',
+        'is_test' => 'boolean',
+        'is_void' => 'boolean',
+        'voided_at' => 'datetime',
         'occurred_at' => 'datetime',
     ];
 

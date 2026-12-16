@@ -1,7 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { ensureHttps } from '../../utils/urls'
-import { toArabicNumerals } from '../../utils/formatters'
+import { toArabicNumerals, formatSubjectName, formatExperience } from '../../utils/formatters'
+import { SafeAvatar } from './MediaPlaceholders'
 
 export interface TeacherCardProps {
   id: number
@@ -19,46 +19,6 @@ export interface TeacherCardProps {
   rating?: number
 }
 
-const SUBJECTS_TRANSLATION: Record<string, string> = {
-  chemistry: 'الكيمياء',
-  physics: 'الفيزياء',
-  integrated_science: 'علوم متكاملة',
-  biology: 'الأحياء',
-  math: 'الرياضيات',
-  science: 'العلوم',
-  arabic: 'اللغة العربية',
-  english: 'اللغة الإنجليزية',
-  french: 'اللغة الفرنسية',
-  german: 'اللغة الألمانية',
-  history: 'التاريخ',
-  geography: 'الجغرافيا',
-  philosophy: 'الفلسفة والمنطق',
-  psychology: 'علم النفس والاجتماع',
-  geology: 'الجيولوجيا',
-  programming: 'البرمجة',
-  tech: 'تكنولوجيا',
-  business: 'تجارة وأعمال',
-  design: 'تصميم',
-  languages: 'لغات',
-}
-
-const GRADIENT_PALETTES = [
-  'from-[#40c9ff] to-[#6D5DFC]',
-  'from-[#6D5DFC] to-[#a855f7]',
-  'from-[#3ddc97] to-[#0ea5e9]',
-  'from-[#f59e0b] to-[#ef4444]',
-  'from-[#ec4899] to-[#8b5cf6]',
-  'from-[#06b6d4] to-[#3b82f6]',
-  'from-[#10b981] to-[#6366f1]',
-  'from-[#f43f5e] to-[#fb923c]',
-]
-
-function getInitialLetter(name: string): string {
-  if (!name) return 'م'
-  const cleaned = name.replace(/^(أستاذة?|دكتور(?:ة)?|مستر|مس|باشمهندس|مهندس(?:ة)?|أ\s*\/|د\s*\/|م\s*\/|أ\.|د\.|م\.)\s*/i, '').trim()
-  return cleaned ? cleaned[0] : name[0] || 'م'
-}
-
 export default function TeacherCard({
   id,
   name,
@@ -74,16 +34,11 @@ export default function TeacherCard({
   isTopRated = false,
   rating,
 }: TeacherCardProps) {
-  const [imgError, setImgError] = React.useState(false)
-  const hasAvatar = Boolean(avatar && typeof avatar === 'string' && avatar.trim().length > 0)
-  const showImage = hasAvatar && !imgError
-
-  const palette = GRADIENT_PALETTES[Math.abs(id || 0) % GRADIENT_PALETTES.length]
-  const initialLetter = getInitialLetter(name)
-
-  const displaySubject = subject
-    ? subject.split(',').map((s) => SUBJECTS_TRANSLATION[s.trim()] || s.trim()).join(' • ')
-    : 'معلم معتمد'
+  const displaySubject = formatSubjectName(subject, { bio, fallback: 'معلم معتمد' })
+  const displayExperience = formatExperience(experience)
+  const cleanBio = bio && !/^[\d\s\-_.]+$/.test(bio.trim()) ? bio.trim() : ''
+  const subtitleLine = cleanBio || (displayExperience ? `${displaySubject} • ${displayExperience}` : displaySubject)
+  const hasRealStudents = studentsCount !== undefined && studentsCount > 0
 
   const profileUrl = `/teacher/${slug || id}`
 
@@ -93,7 +48,7 @@ export default function TeacherCard({
       className={`group relative rounded-[26px] bg-[var(--card-bg)] border border-[var(--border-color)] overflow-hidden shadow-[var(--card-shadow)] hover:-translate-y-1.5 hover:shadow-[var(--card-shadow-hover)] hover:border-[var(--primary-color)]/30 transition-all duration-300 flex flex-col justify-between select-none ${className}`}
       dir="rtl"
     >
-      {/* 1. Large Prominent Teacher Image Frame (Matching Bassthalk Style) */}
+      {/* 1. Large Prominent Teacher Image Frame */}
       <div className="p-3 sm:p-3.5 pb-0">
         <Link to={profileUrl} className="block relative w-full aspect-square rounded-[20px] overflow-hidden bg-gradient-to-b from-[var(--card-inner-bg)] to-[var(--card-bg)] border border-[var(--border-color)]/60 group-hover:border-[var(--primary-color)]/40 transition-colors duration-300">
           
@@ -117,27 +72,19 @@ export default function TeacherCard({
             </div>
           )}
 
-          {/* Teacher Image */}
-          {showImage ? (
-            <img
-              src={ensureHttps(avatar)}
-              alt={name}
-              className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-105 will-change-transform"
-              onError={() => setImgError(true)}
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <div className={`w-full h-full bg-gradient-to-br ${palette} flex flex-col items-center justify-center relative overflow-hidden transition-transform duration-500 group-hover:scale-105`}>
-              <div className="absolute w-32 h-32 rounded-full bg-white/10 blur-xl pointer-events-none" />
-              <div className="w-20 h-20 rounded-full bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-lg mb-2">
-                <span className="text-4xl font-black text-white drop-shadow font-sans">
-                  {initialLetter}
-                </span>
-              </div>
-              <span className="text-white/85 text-xs font-bold font-sans">معلم معتمد</span>
-            </div>
-          )}
+          {/* Teacher Image with neutral zero-CLS fallback */}
+          <SafeAvatar
+            src={avatar}
+            name={name}
+            id={id}
+            alt={`صورة ${name} - مدرس ${displaySubject}`}
+            width={400}
+            height={400}
+            className="w-full h-full rounded-[20px]"
+            imgClassName="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-105 will-change-transform"
+            textClassName="text-4xl"
+            showSubtitle={true}
+          />
         </Link>
       </div>
 
@@ -151,14 +98,21 @@ export default function TeacherCard({
             </Link>
           </h3>
 
-          {/* Teacher Specialization / Bio */}
-          <p className="text-[12.5px] sm:text-[13px] text-[var(--text-muted)] font-semibold line-clamp-1">
-            {bio || (experience ? `${displaySubject} - ${experience}` : displaySubject)}
+          {/* Clean Arabic Subject Badge */}
+          <p className="text-[11.5px] font-extrabold text-[var(--primary-color)] line-clamp-1">
+            {displaySubject}
           </p>
+
+          {/* Teacher Bio / Normalized Experience */}
+          {subtitleLine && subtitleLine !== displaySubject && (
+            <p className="text-[12px] sm:text-[12.5px] text-[var(--text-muted)] font-semibold line-clamp-1">
+              {subtitleLine}
+            </p>
+          )}
         </div>
 
-        {/* 3. Stats Row (Two clean capsules) */}
-        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+        {/* 3. Stats Row (Truthful real counts only) */}
+        <div className={`grid ${hasRealStudents ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 pt-0.5`}>
           {/* Courses Count Capsule */}
           <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl py-2 px-2 flex flex-col items-center justify-center">
             <span className="text-lg font-black text-[var(--accent-color)] leading-tight">
@@ -169,18 +123,20 @@ export default function TeacherCard({
             </span>
           </div>
 
-          {/* Students Count Capsule */}
-          <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl py-2 px-2 flex flex-col items-center justify-center">
-            <span className="text-lg font-black text-[var(--accent-color)] leading-tight">
-              {studentsCount !== undefined && studentsCount > 0 ? `+${toArabicNumerals(studentsCount)}` : '+٥٠'}
-            </span>
-            <span className="text-[11px] font-bold text-[var(--text-muted)]">
-              طالب
-            </span>
-          </div>
+          {/* Students Count Capsule (only when truthful data exists) */}
+          {hasRealStudents && (
+            <div className="bg-[var(--card-inner-bg)] border border-[var(--border-color)] rounded-xl py-2 px-2 flex flex-col items-center justify-center">
+              <span className="text-lg font-black text-[var(--accent-color)] leading-tight">
+                +{toArabicNumerals(studentsCount)}
+              </span>
+              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                طالب
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* 4. CTA Button (Outlined to filled gradient on hover) */}
+        {/* 4. CTA Button */}
         <div className="pt-0.5">
           <Link
             to={profileUrl}

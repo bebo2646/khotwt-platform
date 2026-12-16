@@ -38,7 +38,9 @@ import TeacherCard from '../components/ui/TeacherCard'
 import TeachersCarousel from '../components/ui/TeachersCarousel'
 import SEO from '../components/SEO'
 import { useTaxonomyStore } from '../store/taxonomyStore'
-import { toArabicNumerals } from '../utils/formatters'
+import { toArabicNumerals, formatSubjectName } from '../utils/formatters'
+import { SafeAvatar } from '../components/ui/MediaPlaceholders'
+import { SITE_URL, BRAND_NAME_AR, BRAND_FULL_AR, BRAND_ALTERNATE_NAMES, ORGANIZATION_LOGO_URL, SOCIAL_PROFILES } from '../config/site'
 
 interface HomeStats {
   teachers_count: number
@@ -293,12 +295,83 @@ export default function Home() {
   const safeFilteredTeachers = Array.isArray(filteredTeachers) ? filteredTeachers : []
   const safeFilterResults = Array.isArray(filterResults) ? filterResults : []
 
+  const homeFaqs = React.useMemo(() => [
+    {
+      question: 'ما هي منصة خطوتك التعليمية؟',
+      answer: 'منصة خطوتك (Khatwtak) هي منصة تعليمية مصرية أونلاين تقدم كورسات ومراجعات للمرحلتين الثانوية والإعدادية، إلى جانب مسارات البرمجة والأعمال والتصميم واللغات، مع امتحانات دورية وتصحيح فوري.',
+    },
+    {
+      question: 'هل تقتصر منصة خطوتك على التعليم المدرسي فقط؟',
+      answer: 'لا، منصة خطوتك تضم كورسات المناهج المدرسية (الإعدادية والثانوية العامة) بالإضافة إلى مجالات التعليم الجامعي، والبرمجة والتكنولوجيا، والتجارة والأعمال، والتصميم، واللغات.',
+    },
+    {
+      question: 'كيف يمكنني شحن محفظتي لشراء الكورسات؟',
+      answer: 'اشحن محفظتك مباشرة عبر أكواد الشحن المسبقة الدفع من المكاتب المعتمدة أو المشرفين؛ أدخل الكود في صفحة المحفظة داخل لوحة التحكم فيُضاف رصيدك فوراً للاشتراك في أي كورس أو باقة.',
+    },
+    {
+      question: 'كيف أتابع نسبة تقدمي ومشاهدة الفيديوهات؟',
+      answer: 'يتتبع نظام خطوتك تقدمك تلقائياً ويحفظ آخر موضع مشاهدة بالثانية داخل المحاضرات المحمية عبر Bunny Stream، لتعود بضغطة زر إلى نفس النقطة التي توقفت عندها.',
+    },
+    {
+      question: 'ما هو نظام الامتحانات وكيف يتم تصحيحها؟',
+      answer: 'تُصحّح أسئلة الاختيار من متعدد والصح والخطأ تلقائياً وفورياً بمجرد التسليم، بينما يراجع المعلم الأسئلة المقالية والواجبات ويضع درجتك وملاحظاته عليها.',
+    },
+  ], [])
+
+  const homeSchema = React.useMemo(() => ({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'EducationalOrganization',
+        '@id': `${SITE_URL}/#organization`,
+        name: BRAND_NAME_AR,
+        alternateName: BRAND_ALTERNATE_NAMES,
+        url: `${SITE_URL}/`,
+        logo: {
+          '@type': 'ImageObject',
+          url: ORGANIZATION_LOGO_URL,
+          width: 512,
+          height: 512,
+        },
+        description: 'منصة خطوتك (Khatwtak) منصة تعليمية مصرية أونلاين للثانوية العامة والإعدادية، تقدم محاضرات فيديو محمية وامتحانات إلكترونية بتصحيح فوري ومحفظة أكواد مسبقة الدفع مع نخبة المعلمين.',
+        areaServed: 'EG',
+        ...(SOCIAL_PROFILES.length > 0 ? { sameAs: SOCIAL_PROFILES } : {}),
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: BRAND_FULL_AR,
+        alternateName: BRAND_ALTERNATE_NAMES,
+        inLanguage: 'ar-EG',
+        publisher: { '@id': `${SITE_URL}/#organization` },
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${SITE_URL}/courses?search={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: homeFaqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+    ],
+  }), [homeFaqs])
+
   return (
-    <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] space-y-20 pb-20 overflow-x-hidden font-sans relative z-0 text-right transition-colors duration-200" dir="rtl">
+    <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] space-y-20 pb-20 overflow-x-clip font-sans relative z-0 text-right transition-colors duration-200" dir="rtl">
       <SEO 
-        title="الرئيسية | منصة خطوتك التعليمية"
-        description="خطوتك هي منصتك الشاملة للتعلم في مصر والعالم العربي: مناهج مرحلة التعليم المدرسي، البرمجة والتكنولوجيا، التجارة والأعمال، التصميم، واللغات."
-        keywords="خطوتك, منصة خطوتك, منصة تعليمية, ثانوية عامة, برمجة, كورسات تصميم, كورسات تجارة وأعمال"
+        title="خطوتك | منصة تعليمية للثانوية العامة والإعدادية – كورسات وامتحانات أونلاين"
+        description="منصة خطوتك (Khatwtak) للتعليم الأونلاين في مصر: كورسات ومراجعات الثانوية العامة والإعدادية مع نخبة المعلمين، محاضرات فيديو محمية، وامتحانات بتصحيح فوري."
+        canonicalUrl={`${SITE_URL}/`}
+        schema={homeSchema}
       />
 
       {/* =========================================================================
@@ -334,7 +407,7 @@ export default function Home() {
             </div>
 
             <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-[var(--text-color)] leading-[1.2] tracking-tight">
-              طريقك للقمة.. <br />
+              خطوتك طريقك للقمة.. <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--primary-color)] via-[#9488ff] to-[var(--accent-color)]">
                 خطوة بخطوة نحو التفوق واحتراف المستقبل
               </span>
@@ -721,7 +794,7 @@ export default function Home() {
                             : 'bg-[var(--card-inner-bg)] hover:bg-[var(--card-bg)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--primary-color)]/40'
                         }`}
                       >
-                        {SUBJECTS_TRANSLATION[sub] || sub}
+                        {formatSubjectName(sub) || SUBJECTS_TRANSLATION[sub] || sub}
                       </button>
                     )
                   })}
@@ -758,16 +831,18 @@ export default function Home() {
                             : 'bg-[var(--card-inner-bg)] hover:bg-[var(--card-bg)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--primary-color)]/40'
                         }`}
                       >
-                        <div className="w-8 h-8 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden text-[var(--accent-color)]">
-                          {t.avatar ? (
-                            <img src={t.avatar} alt={t.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
-                          ) : (
-                            t.name.charAt(0)
-                          )}
-                        </div>
+                        <SafeAvatar
+                          src={t.avatar}
+                          name={t.name}
+                          id={t.id}
+                          width={32}
+                          height={32}
+                          className="w-8 h-8 rounded-full border border-[var(--border-color)]"
+                          textClassName="text-xs"
+                        />
                         <div className="min-w-0 flex-1">
                           <h4 className={`text-xs font-bold truncate ${isActive ? 'text-white' : 'text-[var(--text-color)]'}`}>{t.name}</h4>
-                          <span className={`text-[10px] block truncate ${isActive ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>{t.subject}</span>
+                          <span className={`text-[10px] block truncate ${isActive ? 'text-white/80' : 'text-[var(--text-muted)]'}`}>{formatSubjectName(t.subject, { bio: t.bio })}</span>
                         </div>
                       </button>
                     )
@@ -978,6 +1053,42 @@ export default function Home() {
       </section>
 
       {/* =========================================================================
+          7B. ABOUT KHATWTAK (GEO / Factual Entity Summary)
+         ========================================================================= */}
+      <section aria-labelledby="about-khatwtak-heading" className="max-w-[1180px] mx-auto px-6 relative z-10">
+        <div className="rounded-[28px] bg-[var(--card-bg)] border border-[var(--border-color)] p-6 sm:p-10 shadow-lg space-y-6">
+          <div className="space-y-2 max-w-3xl">
+            <h2 id="about-khatwtak-heading" className="text-2xl sm:text-3xl font-black text-[var(--text-color)]">
+              عن منصة خطوتك (Khatwtak)
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              منصة خطوتك هي منصة تعليمية مصرية أونلاين مخصصة لطلاب المرحلة الإعدادية والثانوية العامة والتعليم الجامعي، بالإضافة إلى المسارات العملية في البرمجة والتصميم والأعمال واللغات.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm text-[var(--text-secondary)]">
+            <div className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1.5">
+              <h3 className="font-black text-[var(--text-color)]">لمن صُممت المنصة؟</h3>
+              <p className="leading-relaxed">
+                لطلاب الصفوف الإعدادية والثانوية العامة في مصر الباحثين عن شرح منظم لمواد مثل الرياضيات والفيزياء والكيمياء والعلوم المتكاملة، وللمعلمين الراغبين في إدارة طلابهم أونلاين.
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1.5">
+              <h3 className="font-black text-[var(--text-color)]">ماذا تقدم خطوتك؟</h3>
+              <p className="leading-relaxed">
+                محاضرات فيديو مسجلة بجودة عالية ومحمية عبر Bunny Stream، امتحانات دورية وشهرية بتصحيح فوري، صفحات مستقلة لكل معلم، ونظام محفظة شحن بالأكواد المسبقة الدفع بدون بطاقات بنكية.
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-1.5">
+              <h3 className="font-black text-[var(--text-color)]">كيف تبدأ الدراسة؟</h3>
+              <p className="leading-relaxed">
+                أنشئ حساب طالب مجاني خلال دقيقة، تصفح <Link to="/teachers" className="text-[var(--primary-color)] font-bold hover:underline">نخبة المعلمين</Link> و<Link to="/courses" className="text-[var(--primary-color)] font-bold hover:underline">الكورسات المتاحة</Link>، ثم اشحن محفظتك بكود التفعيل وابدأ المذاكرة فوراً.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
           8. FAQS ACCORDION
          ========================================================================= */}
       <section className="max-w-[860px] mx-auto px-6 relative z-10">
@@ -992,22 +1103,13 @@ export default function Home() {
         </div>
 
         <div className="space-y-3">
-          <FAQItem
-            question="هل تقتصر منصة خطوتك على التعليم المدرسي فقط؟"
-            answer="لا، منصة خطوتك منصة تعليمية متكاملة تتيح لك الالتحاق بكورسات المناهج المدرسية (الإعدادية والثانوية) بالإضافة إلى مجالات البرمجة والتكنولوجيا، التجارة والأعمال، التصميم، واللغات."
-          />
-          <FAQItem
-            question="كيف يمكنني شحن محفظتي لشراء الكورسات؟"
-            answer="يمكنك شحن محفظتك بسهولة من خلال شراء أكواد الشحن المسبقة الدفع من المكاتب المعتمدة أو عن طريق المشرفين، وإدخال الكود في صفحة 'المحفظة' داخل لوحة التحكم لتفعيل رصيدك فوراً."
-          />
-          <FAQItem
-            question="كيف أتابع نسبة تقدمي ومشاهدة الفيديوهات؟"
-            answer="تحتوي المنصة على نظام ذكي يتتبع تقدمك بدقة، ويخزن آخر موضع مشاهدة في الفيديو بالثانية، بحيث يظهر لك زر 'متابعة المشاهدة' للرجوع تلقائياً إلى المحاضرة بنفس الموضع الذي وقفت عنده."
-          />
-          <FAQItem
-            question="ما هو نظام الامتحانات وكيف يتم تصحيحها؟"
-            answer="توفر المنصة اختبارات اختيار من متعدد (MCQ) وصح وخطأ يتم تصحيحها وحساب الدرجات لها تلقائياً وفورياً. أما الواجبات المفتوحة والأسئلة المقالية فيقوم المدرس بمراجعتها وتصحيحها يدوياً ووضع ملاحظاته ودرجتك عليها."
-          />
+          {homeFaqs.map((faq) => (
+            <FAQItem
+              key={faq.question}
+              question={faq.question}
+              answer={faq.answer}
+            />
+          ))}
         </div>
 
       </section>

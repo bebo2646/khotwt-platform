@@ -12,8 +12,17 @@ class TeacherResourceOverride extends Model
         'teacher_id',
         'extra_storage_gb',
         'extra_student_codes',
+        'commission_percentage',
+        'max_courses_override',
         'created_by',
         'updated_by',
+    ];
+
+    protected $casts = [
+        'extra_storage_gb' => 'float',
+        'extra_student_codes' => 'integer',
+        'commission_percentage' => 'decimal:2',
+        'max_courses_override' => 'integer',
     ];
 
     public function teacher()

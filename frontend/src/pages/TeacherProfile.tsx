@@ -8,8 +8,16 @@ import PackageCard from '../components/ui/PackageCard'
 import SEO from '../components/SEO'
 import { useTaxonomyStore } from '../store/taxonomyStore'
 import { useAuthStore } from '../store/authStore'
-import { toArabicNumerals } from '../utils/formatters'
-import { ensureHttps } from '../utils/urls'
+import {
+  toArabicNumerals,
+  formatSubjectName,
+  formatSubjectList,
+  formatGradeName,
+  formatExperience,
+  isIncompleteOrTestTeacher,
+} from '../utils/formatters'
+import { SafeAvatar } from '../components/ui/MediaPlaceholders'
+import { SITE_URL, BRAND_FULL_AR, toAbsoluteUrl } from '../config/site'
 
 interface TeacherItem {
   id: number
@@ -161,61 +169,130 @@ export default function TeacherProfile() {
     )
   }
 
-  const teacherDisplayName = teacher.name.startsWith('مستر') || teacher.name.startsWith('أ.') || teacher.name.startsWith('د.') || teacher.name.startsWith('د/') || teacher.name.startsWith('م /') || teacher.name.startsWith('أستاذ')
-    ? teacher.name 
-    : `أ / ${teacher.name}`
+  const teacherDisplayName = /^(مستر|أ\.|د\.|د\/|م\s*\/|أستاذ|دكتور|مهندس)/i.test(teacher.name.trim())
+    ? teacher.name.trim()
+    : `مستر ${teacher.name.trim()}`
 
-  const palette = GRADIENT_PALETTES[Math.abs(teacher.id || 0) % GRADIENT_PALETTES.length]
-  const initialLetter = getInitialLetter(teacher.name)
-  const showImage = Boolean(teacher.avatar && !imgError)
+  const subjectLabels = formatSubjectList(teacher.subject, { bio: teacher.bio })
+  const displaySubject = formatSubjectName(teacher.subject, { bio: teacher.bio, fallback: 'معلم معتمد' })
+  const displayExperience = formatExperience(teacher.experience)
+  const cleanBio = teacher.bio && !/^[\d\s\-_.]+$/.test(teacher.bio.trim()) ? teacher.bio.trim() : ''
+  const teacherGradesLabel = Array.isArray(teacher.grades) && teacher.grades.length > 0
+    ? formatGradeName(teacher.grades[0])
+    : ''
 
-  // Calculate total lectures / recordings count
-  const totalLectures = courses.reduce((acc, c) => acc + (c.lessons_count || 12), 0)
+  const teacherSlugOrId = encodeURIComponent(String(teacher.slug || teacher.id))
+  const teacherCanonical = `${SITE_URL}/teacher/${teacherSlugOrId}`
+  const isNoindexTeacher = isIncompleteOrTestTeacher({
+    ...teacher,
+    courses_count: stats.courses_count || courses.length,
+  })
+  const teacherSeoTitle = `${teacherDisplayName} – مدرس ${displaySubject}${teacherGradesLabel ? ` ${teacherGradesLabel}` : ''} | ${BRAND_FULL_AR}`
+  const teacherSeoDesc = cleanBio
+    ? `${teacherDisplayName} مدرس ${displaySubject} على ${BRAND_FULL_AR}. ${cleanBio.slice(0, 100)} تصفح الكورسات والمحاضرات واشترك الآن.`
+    : `${teacherDisplayName} مدرس ${displaySubject}${displayExperience ? ` (${displayExperience})` : ''} على ${BRAND_FULL_AR} التعليمية. تصفح الكورسات والمحاضرات المتاحة واشترك مباشرة.`
+
+  // Calculate real total lectures count (no fake fallback numbers)
+  const totalLectures = courses.reduce((acc, c) => acc + (c.lessons_count || 0), 0)
+  const hasRealStudents = stats.students_count > 0
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden text-right py-8" dir="rtl">
+    <div className="w-full max-w-full overflow-x-clip text-right py-4 sm:py-8" dir="rtl">
       <SEO 
-        title={`${teacherDisplayName} | معلمو المنصة`}
-        description={`${teacherDisplayName} على منصة خطوتك التعليمية. ${teacher.bio || ''} تصفح الكورسات والمحاضرات واشترك مباشرة.`}
-        keywords={`${teacher.name}, ${teacherDisplayName}, كورسات ${teacher.name}, منصة خطوتك`}
+        title={teacherSeoTitle}
+        description={teacherSeoDesc}
+        ogType="profile"
         ogImage={teacher.avatar}
+        canonicalUrl={teacherCanonical}
+        noindex={isNoindexTeacher}
+        schema={isNoindexTeacher ? undefined : {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "ProfilePage",
+              "@id": `${teacherCanonical}#webpage`,
+              "url": teacherCanonical,
+              "name": teacherSeoTitle,
+              "description": teacherSeoDesc,
+              "mainEntity": { "@id": `${teacherCanonical}#person` }
+            },
+            {
+              "@type": "Person",
+              "@id": `${teacherCanonical}#person`,
+              "name": teacher.name,
+              "jobTitle": `مدرس ${displaySubject}`,
+              ...(subjectLabels.length > 0 ? { "knowsAbout": subjectLabels } : {}),
+              "description": teacherSeoDesc,
+              "url": teacherCanonical,
+              ...(teacher.avatar ? { "image": toAbsoluteUrl(teacher.avatar) } : {}),
+              "worksFor": {
+                "@type": "EducationalOrganization",
+                "@id": `${SITE_URL}/#organization`,
+                "name": BRAND_FULL_AR,
+                "url": SITE_URL
+              }
+            },
+            {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                { "@type": "ListItem", "position": 1, "name": "الرئيسية", "item": `${SITE_URL}/` },
+                { "@type": "ListItem", "position": 2, "name": "نخبة المعلمين", "item": `${SITE_URL}/teachers` },
+                { "@type": "ListItem", "position": 3, "name": teacherDisplayName, "item": teacherCanonical }
+              ]
+            }
+          ]
+        }}
       />
 
-      <div className="max-w-[1180px] mx-auto px-4 sm:px-6 space-y-12">
+      <div className="max-w-[1180px] mx-auto px-4 sm:px-6 space-y-8 sm:space-y-10">
 
-        {/* 1. Large Purple Gradient Hero Banner (Spec: 30px radius, 135deg, dot matrix pattern) */}
-        <div className="relative rounded-[30px] border border-white/[0.08] overflow-hidden p-8 sm:p-12 pb-20 sm:pb-24 shadow-2xl bg-gradient-to-br from-[#4a2ee0] via-[#2a1a80] to-[#161a3d]">
+        {/* Breadcrumbs */}
+        <nav aria-label="مسار التصفح" className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-medium min-w-0 overflow-hidden">
+          <Link to="/" className="hover:text-[var(--accent-color)] transition-colors shrink-0">الرئيسية</Link>
+          <span className="shrink-0">/</span>
+          <Link to="/teachers" className="hover:text-[var(--accent-color)] transition-colors shrink-0">نخبة المعلمين</Link>
+          <span className="shrink-0">/</span>
+          <span className="text-[var(--text-color)] font-bold truncate min-w-0">{teacherDisplayName}</span>
+        </nav>
+
+        {/* 1. Large Purple Gradient Hero Banner */}
+        <div className="relative rounded-[30px] border border-white/[0.08] overflow-hidden p-6 sm:p-12 pb-20 sm:pb-24 shadow-2xl bg-gradient-to-br from-[#4a2ee0] via-[#2a1a80] to-[#161a3d]">
           {/* Subtle Dot Matrix Pattern */}
           <div className="absolute inset-0 bg-dots-pattern opacity-[0.13] pointer-events-none" />
 
           {/* Banner Content */}
-          <div className="relative z-10 flex flex-col md:flex-row items-center md:items-start gap-8">
+          <div className="relative z-10 flex flex-col md:flex-row items-center md:items-start gap-6 sm:gap-8">
             
-            {/* Right: Large Squircle Avatar (150px, 40px radius, 5px translucent border) */}
-            <div className="w-[150px] h-[150px] rounded-[40px] border-[5px] border-white/20 p-1 bg-white/5 shadow-2xl shrink-0 overflow-hidden">
-              {showImage ? (
-                <img
-                  src={ensureHttps(teacher.avatar)}
-                  alt={teacher.name}
-                  className="w-full h-full rounded-[34px] object-cover"
-                  onError={() => setImgError(true)}
-                />
-              ) : (
-                <div className={`w-full h-full rounded-[34px] bg-gradient-to-br ${palette} flex items-center justify-center shadow-inner`}>
-                  <span className="text-6xl font-black text-white drop-shadow-md">
-                    {initialLetter}
-                  </span>
-                </div>
-              )}
+            {/* Right: Large Squircle Avatar */}
+            <div className="w-[140px] h-[140px] sm:w-[150px] sm:h-[150px] rounded-[40px] border-[5px] border-white/20 p-1 bg-white/5 shadow-2xl shrink-0 overflow-hidden">
+              <SafeAvatar
+                src={teacher.avatar}
+                name={teacher.name}
+                id={teacher.id}
+                alt={`صورة ${teacherDisplayName} - مدرس ${displaySubject}`}
+                width={150}
+                height={150}
+                loading="eager"
+                className="w-full h-full rounded-[34px]"
+                imgClassName="w-full h-full rounded-[34px] object-cover object-top"
+                textClassName="text-6xl"
+              />
             </div>
 
             {/* Left: Teacher Info & Tags */}
-            <div className="space-y-4 text-center md:text-right flex-1">
+            <div className="space-y-4 text-center md:text-right flex-1 min-w-0">
               {/* Category Badges */}
               <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
-                <span className="px-3.5 py-1 rounded-full bg-[#40c9ff]/15 border border-[#40c9ff]/30 text-[#40c9ff] text-xs font-black">
-                  {SUBJECTS_TRANSLATION[teacher.subject] || teacher.subject || 'برمجة'}
-                </span>
+                {(subjectLabels.length > 0 ? subjectLabels : [displaySubject]).map((subj) => (
+                  <span key={subj} className="px-3.5 py-1 rounded-full bg-[#40c9ff]/15 border border-[#40c9ff]/30 text-[#40c9ff] text-xs font-black">
+                    {subj}
+                  </span>
+                ))}
+                {displayExperience && (
+                  <span className="px-3 py-1 rounded-full bg-white/10 border border-white/20 text-white text-xs font-bold">
+                    {displayExperience}
+                  </span>
+                )}
                 {teacher.teaching_mode === 'online' && (
                   <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -228,7 +305,7 @@ export default function TeacherProfile() {
                   </span>
                 )}
                 {teacher.teaching_mode === 'both' && (
-                  <span className="px-3 py-1 rounded-full bg-[var(--primary-color)]/20 border border-[var(--primary-color)]/40 text-[var(--text-secondary)] text-xs font-bold">
+                  <span className="px-3 py-1 rounded-full bg-white/10 border border-white/25 text-white text-xs font-bold">
                     <span>أونلاين + سنتر</span>
                   </span>
                 )}
@@ -243,8 +320,8 @@ export default function TeacherProfile() {
               </div>
 
               {/* Description / Bio */}
-              <p className="text-sm sm:text-base text-[var(--text-secondary)] font-medium leading-relaxed max-w-2xl">
-                {teacher.bio || (teacher.experience ? `${teacher.experience} - مع نخبة شروحات وتطبيقات عملية على منصة خطوتك.` : 'مهندس برمجيات وخبير تعليمي على منصة خطوتك')}
+              <p className="text-sm sm:text-base text-[#e0e3ff] font-medium leading-relaxed max-w-2xl">
+                {cleanBio || `مدرس ${displaySubject} على منصة خطوتك التعليمية.${displayExperience ? ` ${displayExperience}.` : ''}`}
               </p>
 
               {/* Subject / Course Chips with Translucent White Border */}
@@ -265,9 +342,9 @@ export default function TeacherProfile() {
           </div>
         </div>
 
-        {/* 2. Overlapping Stats Card (Spec: -56px margin-top, max-w 520px, 3 columns) */}
+        {/* 2. Overlapping Stats Card (Truthful real counts only) */}
         <div className="-mt-14 sm:-mt-16 mx-auto max-w-[540px] w-full relative z-20">
-          <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[22px] shadow-[var(--card-shadow)] px-6 py-4 sm:py-5 grid grid-cols-3 divide-x divide-x-reverse divide-[var(--border-color)] text-center">
+          <div className={`bg-[var(--card-bg)] border border-[var(--border-color)] rounded-[22px] shadow-[var(--card-shadow)] px-6 py-4 sm:py-5 grid ${hasRealStudents ? 'grid-cols-3' : 'grid-cols-2'} divide-x divide-x-reverse divide-[var(--border-color)] text-center`}>
             
             {/* Col 1: Courses count */}
             <div className="space-y-1 px-2">
@@ -279,20 +356,22 @@ export default function TeacherProfile() {
               </div>
             </div>
 
-            {/* Col 2: Students count */}
-            <div className="space-y-1 px-2">
-              <div className="text-2xl sm:text-3xl font-black text-[var(--accent-color)]">
-                +{toArabicNumerals(stats.students_count || 500)}
+            {/* Col 2: Students count (only when real students exist) */}
+            {hasRealStudents && (
+              <div className="space-y-1 px-2">
+                <div className="text-2xl sm:text-3xl font-black text-[var(--accent-color)]">
+                  +{toArabicNumerals(stats.students_count)}
+                </div>
+                <div className="text-[11.5px] sm:text-xs text-[var(--text-muted)] font-bold">
+                  طالب مشترك
+                </div>
               </div>
-              <div className="text-[11.5px] sm:text-xs text-[var(--text-muted)] font-bold">
-                طالب مشترك
-              </div>
-            </div>
+            )}
 
             {/* Col 3: Recorded lectures */}
             <div className="space-y-1 px-2">
               <div className="text-2xl sm:text-3xl font-black text-[var(--accent-color)]">
-                {toArabicNumerals(totalLectures || 74)}
+                {toArabicNumerals(totalLectures)}
               </div>
               <div className="text-[11.5px] sm:text-xs text-[var(--text-muted)] font-bold">
                 محاضرة مسجلة

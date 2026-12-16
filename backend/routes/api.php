@@ -436,10 +436,18 @@ Route::middleware(['auth:sanctum', 'verify_session'])->group(function () {
                 Route::post('/admin/bulk/codes', [AdminController::class, 'bulkDeleteCodes']);
             });
 
-            // Reports
+            // Reports & Finance OS Hub
             Route::middleware('permission:reports.view')->group(function () {
                 Route::get('/admin/reports', [AdminController::class, 'reports']);
                 Route::get('/admin/subscriptions/reports', [SubscriptionController::class, 'exportReports']);
+                Route::get('/admin/subscriptions/invoices', [SubscriptionController::class, 'listSubscriptionInvoicesAdmin']);
+                Route::post('/admin/subscriptions/invoices/{id}/confirm', [SubscriptionController::class, 'confirmSubscriptionInvoiceAdmin']);
+                Route::post('/admin/subscriptions/invoices/{id}/reject', [SubscriptionController::class, 'rejectSubscriptionInvoiceAdmin']);
+                Route::get('/admin/finance/balance-movements', [\App\Http\Controllers\BalanceMovementsController::class, 'index']);
+                Route::get('/admin/finance/balance-movements/export', [\App\Http\Controllers\BalanceMovementsController::class, 'exportCsv']);
+                Route::get('/admin/finance/users/{id}/statement', [\App\Http\Controllers\BalanceMovementsController::class, 'userStatement']);
+                Route::post('/admin/finance/ledger/{id}/void', [\App\Http\Controllers\BalanceMovementsController::class, 'markLedgerVoid']);
+                Route::get('/admin/finance/reconcile-check', [\App\Http\Controllers\BalanceMovementsController::class, 'reconcileCheck']);
                 Route::get('/admin/financial/dashboard', [\App\Http\Controllers\FinancialController::class, 'dashboard']);
                 Route::get('/admin/financial/transactions', [\App\Http\Controllers\FinancialController::class, 'transactions']);
                 Route::get('/admin/financial/daily-report', [\App\Http\Controllers\FinancialController::class, 'dailyReport']);

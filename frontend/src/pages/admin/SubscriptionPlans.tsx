@@ -31,6 +31,10 @@ interface AdminPlan {
   name: string
   slug: string
   description?: string | null
+  billing_type?: 'monthly' | 'revenue_sharing'
+  billing_model_label?: string
+  commission_percentage?: number | null
+  max_courses?: number
   price: number | string
   price_monthly: number
   price_monthly_formatted: string
@@ -74,6 +78,9 @@ export default function SubscriptionPlans() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
+  const [billingType, setBillingType] = useState<'monthly' | 'revenue_sharing'>('monthly')
+  const [commissionPercentage, setCommissionPercentage] = useState<string>('0')
+  const [maxCourses, setMaxCourses] = useState<string>('0')
   const [price, setPrice] = useState<string>('0')
   const [studentCap, setStudentCap] = useState<string>('20')
   const [extraStudentPrice, setExtraStudentPrice] = useState<string>('10')
@@ -111,6 +118,9 @@ export default function SubscriptionPlans() {
     setName('')
     setSlug('')
     setDescription('')
+    setBillingType('monthly')
+    setCommissionPercentage('0')
+    setMaxCourses('0')
     setPrice('0')
     setStudentCap('20')
     setExtraStudentPrice('10')
@@ -132,6 +142,10 @@ export default function SubscriptionPlans() {
     setName(plan.name || '')
     setSlug(plan.slug || '')
     setDescription(plan.description || '')
+    const bType = plan.billing_type === 'revenue_sharing' ? 'revenue_sharing' : 'monthly'
+    setBillingType(bType)
+    setCommissionPercentage(String(plan.commission_percentage ?? (bType === 'revenue_sharing' ? 20 : 0)))
+    setMaxCourses(String(plan.max_courses ?? 0))
     setPrice(String(plan.price_monthly ?? plan.price ?? 0))
     setStudentCap(String(plan.student_cap ?? 20))
     setExtraStudentPrice(String(plan.extra_student_price ?? 0))
@@ -167,12 +181,14 @@ export default function SubscriptionPlans() {
     setFormError(null)
 
     const numPrice = Number(price)
-    const numCap = parseInt(studentCap, 10)
+    const numCap = parseInt(studentCap, 10) || 0
     const numExtra = Number(extraStudentPrice)
     const numDiscount = parseInt(annualDiscountPercent, 10)
     const numVideoGb = Number(videoGbLimit)
     const numStorageGb = Number(storageGbLimit)
     const numSortOrder = parseInt(sortOrder, 10) || 0
+    const numCommission = Number(commissionPercentage || 0)
+    const numMaxCourses = parseInt(maxCourses, 10) || 0
 
     if (!name.trim()) {
       setFormError('اسم الباقة مطلوب.')
@@ -182,8 +198,16 @@ export default function SubscriptionPlans() {
       setFormError('السعر الشهري لا يمكن أن يكون سالباً.')
       return
     }
-    if (!Number.isFinite(numCap) || numCap <= 0) {
-      setFormError('الحد الأقصى للطلاب يجب أن يكون أكبر من صفر.')
+    if (billingType === 'monthly' && (!Number.isFinite(numCap) || numCap <= 0)) {
+      setFormError('الحد الأقصى للطلاب يجب أن يكون أكبر من صفر في نظام الباقة الشهرية الثابتة.')
+      return
+    }
+    if (billingType === 'revenue_sharing' && (!Number.isFinite(numCommission) || numCommission <= 0 || numCommission > 100)) {
+      setFormError('نسبة عمولة المنصة مطلوبة (بين 1% و 100%) في نظام النسبة.')
+      return
+    }
+    if (!Number.isFinite(numCommission) || numCommission < 0 || numCommission > 100) {
+      setFormError('نسبة العمولة يجب أن تكون بين 0 و 100.')
       return
     }
     if (!Number.isFinite(numExtra) || numExtra < 0) {
@@ -203,8 +227,11 @@ export default function SubscriptionPlans() {
       name: name.trim(),
       slug: slug.trim() || undefined,
       description: description.trim() || null,
+      billing_type: billingType,
+      commission_percentage: billingType === 'revenue_sharing' ? numCommission : numCommission,
+      max_courses: Math.max(0, numMaxCourses),
       price: numPrice,
-      student_cap: numCap,
+      student_cap: billingType === 'revenue_sharing' ? Math.max(0, numCap) : numCap,
       extra_student_price: numExtra,
       annual_discount_percent: numDiscount,
       video_gb_limit: numVideoGb,
@@ -217,7 +244,7 @@ export default function SubscriptionPlans() {
       isActive: active,
       duration_in_days: 30,
       max_storage_gb: numStorageGb,
-      included_codes: numCap,
+      included_codes: billingType === 'revenue_sharing' ? Math.max(0, numCap) : numCap,
       featured: isRecommended,
       durationType: 'monthly',
       discountPercentage: 0,
@@ -647,6 +674,75 @@ export default function SubscriptionPlans() {
                     placeholder="وصف يظهر أسفل اسم الباقة..."
                     className="w-full px-3.5 py-2.5 rounded-xl text-sm resize-none"
                   />
+                </div>
+
+                {/* Billing Model Selector (Model A vs Model B) */}
+                <div className="p-4 rounded-2xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] space-y-3">
+                  <label className="text-xs font-black block">نظام المحاسبة للباقة (نموذج أ / نموذج ب) *</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillingType('monthly')
+                        setCommissionPercentage('0')
+                        if (Number(studentCap) < 1) setStudentCap('20')
+                      }}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                        billingType === 'monthly'
+                          ? 'bg-brand-primary/15 border-brand-primary text-[var(--text-color)]'
+                          : 'border-[var(--border-color)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="text-xs font-black">نموذج أ: باقة شهرية ثابتة</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">رسوم ثابتة + عدد طلاب محدد + عمولة 0% افتراضياً</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillingType('revenue_sharing')
+                        if (Number(commissionPercentage) <= 0) setCommissionPercentage('20')
+                      }}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                        billingType === 'revenue_sharing'
+                          ? 'bg-emerald-500/15 border-emerald-500 text-[var(--text-color)]'
+                          : 'border-[var(--border-color)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="text-xs font-black">نموذج ب: نظام النسبة (مشاركة الأرباح)</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">نسبة عمولة من كل عملية بيع + بدون رسوم ثابتة (أو رمزية)</div>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold block">
+                        نسبة عمولة المنصة (%) {billingType === 'revenue_sharing' ? '*' : '(0% افتراضياً لنموذج أ)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        required={billingType === 'revenue_sharing'}
+                        value={commissionPercentage}
+                        onChange={(e) => setCommissionPercentage(e.target.value)}
+                        dir="ltr"
+                        className="w-full px-3.5 py-2 rounded-xl text-sm text-left"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold block">الحد الأقصى للكورسات (0 = غير محدود)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={maxCourses}
+                        onChange={(e) => setMaxCourses(e.target.value)}
+                        dir="ltr"
+                        className="w-full px-3.5 py-2 rounded-xl text-sm text-left"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

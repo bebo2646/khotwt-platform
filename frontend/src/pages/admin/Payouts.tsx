@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { useModalStore } from '../../store/modalStore'
 import { motion, AnimatePresence } from 'framer-motion'
+import FinanceHubNav from '../../components/admin/FinanceHubNav'
 
 interface TeacherBalance {
   id: number
@@ -14,7 +15,11 @@ interface TeacherBalance {
   email: string
   subject: string
   wallet_balance?: string
+  gross_sales?: number
+  platform_commission?: number
   lifetime_earnings?: string | number
+  non_cash_unpayable_earnings?: number
+  non_cash_status_label?: string | null
   lifetime_payouts?: string | number
   pending_payout?: number
 }
@@ -123,6 +128,7 @@ export default function Payouts() {
 
   return (
     <div className="space-y-8 text-right p-2 sm:p-6" dir="rtl">
+      <FinanceHubNav />
       
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-color)] pb-6">
@@ -195,16 +201,17 @@ export default function Payouts() {
                 <tr>
                   <th className="p-4 sm:p-5">المعلم</th>
                   <th className="p-4 sm:p-5">المادة العلمية</th>
-                  <th className="p-4 sm:p-5">إجمالي الأرباح المتراكمة</th>
-                  <th className="p-4 sm:p-5">إجمالي المدفوعات السابقة</th>
-                  <th className="p-4 sm:p-5">الرصيد المعلق المستحق</th>
+                  <th className="p-4 sm:p-5">الأرباح النقدية المتراكمة</th>
+                  <th className="p-4 sm:p-5">غير نقدي (غير قابل للصرف)</th>
+                  <th className="p-4 sm:p-5">المدفوعات السابقة</th>
+                  <th className="p-4 sm:p-5">الرصيد النقدي القابل للصرف</th>
                   <th className="p-4 sm:p-5 text-center">الإجراء</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]">
                 {filteredBalances.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500 font-light">لا توجد مستحقات مالية للمعلمين تطابق البحث.</td>
+                    <td colSpan={7} className="p-8 text-center text-slate-500 font-light">لا توجد مستحقات مالية للمعلمين تطابق البحث.</td>
                   </tr>
                 ) : (
                   filteredBalances.map((teacher) => (
@@ -223,6 +230,20 @@ export default function Payouts() {
                       <td className="p-4 sm:p-5 font-bold text-slate-400">{teacher.subject || 'غير محدد'}</td>
                       <td className="p-4 sm:p-5 font-extrabold text-slate-300">
                         {parseFloat(String(teacher.lifetime_earnings || 0)).toFixed(2)} ج.م
+                      </td>
+                      <td className="p-4 sm:p-5">
+                        {Number(teacher.non_cash_unpayable_earnings || 0) > 0 ? (
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-amber-400">
+                              {Number(teacher.non_cash_unpayable_earnings || 0).toFixed(2)} ج.م
+                            </div>
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/25">
+                              غير نقدي — غير قابل للصرف
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">0.00 ج.م</span>
+                        )}
                       </td>
                       <td className="p-4 sm:p-5 font-bold text-slate-400">
                         {parseFloat(String(teacher.lifetime_payouts || 0)).toFixed(2)} ج.م

@@ -44,8 +44,16 @@ class AdminController extends Controller
 
         // Revenue calculations strictly from money_ledger (courses + exams + student-code redemptions + packages + lessons)
         $contentTypes = \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES;
+        $cairoNow = Carbon::now('Africa/Cairo');
+        $todayStart = $cairoNow->copy()->startOfDay()->utc();
+        $todayEnd = $cairoNow->copy()->endOfDay()->utc();
+        $monthStart = $cairoNow->copy()->startOfMonth()->utc();
+        $monthEnd = $cairoNow->copy()->endOfMonth()->utc();
+        $prevMonthStart = $cairoNow->copy()->subMonthNoOverflow()->startOfMonth()->utc();
+        $prevMonthEnd = $cairoNow->copy()->subMonthNoOverflow()->endOfMonth()->utc();
+
         $grossRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->where('amount_paid_piasters', '>', 0)->sum('amount_paid_piasters')) / 100, 2);
-        $refundedRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'refund')->sum('amount_paid_piasters')) / 100, 2);
+        $refundedRevenue = round(abs((int) \App\Models\MoneyLedger::where('event_type', 'refund')->sum('amount_paid_piasters')) / 100, 2);
         $netRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('amount_paid_piasters')) / 100, 2);
 
         $examRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'exam_sale')->sum('amount_paid_piasters')) / 100, 2);
@@ -54,41 +62,58 @@ class AdminController extends Controller
 
         $grossMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
             ->where('amount_paid_piasters', '>', 0)
-            ->whereYear('occurred_at', Carbon::now()->year)
-            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
-        $refundedMonthlyRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'refund')
-            ->whereYear('occurred_at', Carbon::now()->year)
-            ->whereMonth('occurred_at', Carbon::now()->month)
+        $refundedMonthlyRevenue = round(abs((int) \App\Models\MoneyLedger::where('event_type', 'refund')
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
         $netMonthlyRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereYear('occurred_at', Carbon::now()->year)
-            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
 
-        // Recent transactions from money_ledger
+        // Funding source analysis (cash/code vs non-cash manual admin wallet credits vs free enrollments)
+        $allContentLedger = \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->orderBy('occurred_at')
+            ->orderBy('id')
+            ->get();
+        $fundingAnalysis = (new \App\Services\FinancialReconciliationService())->analyzeFundingSources($allContentLedger);
+        $fundingSummary = $fundingAnalysis['summary'];
+        $rowFundingMap = $fundingAnalysis['row_funding'];
+
+        // Recent PAID transactions from money_ledger (exclude 0 EGP free enrollments from sales feed)
         $recentTransactions = \App\Models\MoneyLedger::with(['student:id,name', 'teacher:id,name'])
             ->whereIn('event_type', $contentTypes)
+            ->where('amount_paid_piasters', '!=', 0)
             ->orderByDesc('occurred_at')
             ->take(10)
             ->get()
-            ->map(fn ($row) => [
-                'id' => $row->id,
-                'type' => $row->event_type,
-                'amount' => (float) $row->amount_paid,
-                'teacher_share' => (float) $row->teacher_share,
-                'platform_share' => (float) $row->platform_share,
-                'description' => $row->description ?: $row->event_type,
-                'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
-                'wallet' => ['student' => ['name' => $row->student?->name ?? 'طالب']],
-            ]);
+            ->map(function ($row) use ($rowFundingMap) {
+                $meta = $rowFundingMap[$row->id] ?? null;
+                return [
+                    'id' => $row->id,
+                    'type' => $row->event_type,
+                    'amount' => (float) $row->amount_paid,
+                    'teacher_share' => (float) $row->teacher_share,
+                    'platform_share' => (float) $row->platform_share,
+                    'funding_source' => $meta['funding_source'] ?? 'unknown',
+                    'funding_label' => $meta['funding_label'] ?? 'محفظة',
+                    'is_non_cash' => (bool) ($meta['is_non_cash'] ?? false),
+                    'description' => $row->description ?: $row->event_type,
+                    'created_at' => $row->occurred_at ? $row->occurred_at->toDateTimeString() : $row->created_at?->toDateTimeString(),
+                    'wallet' => ['student' => ['name' => $row->student?->name ?? 'طالب']],
+                ];
+            });
 
         // Monthly sales for chart (NET sales from money_ledger)
-        $monthExpr = config('database.default') === 'sqlite'
+        $driver = DB::connection()->getDriverName();
+        $monthExpr = $driver === 'sqlite'
             ? "strftime('%Y-%m', occurred_at) as month"
-            : "TO_CHAR(occurred_at, 'YYYY-MM') as month";
+            : ($driver === 'pgsql'
+                ? "TO_CHAR(occurred_at, 'YYYY-MM') as month"
+                : "DATE_FORMAT(occurred_at, '%Y-%m') as month");
 
         $monthlyChart = \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
+            ->where('amount_paid_piasters', '!=', 0)
             ->select(
                 DB::raw('COALESCE(SUM(amount_paid), 0) as total'),
                 DB::raw($monthExpr)
@@ -97,18 +122,16 @@ class AdminController extends Controller
             ->orderBy('month', 'asc')
             ->get();
 
-        // Calculate Teacher Subscription Revenue Metrics from money_ledger
+        // Calculate Teacher Subscription Revenue Metrics from money_ledger (Africa/Cairo boundaries)
         $subLifetimeRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')->sum('amount_paid_piasters')) / 100, 2);
         $subCurrentMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereYear('occurred_at', Carbon::now()->year)
-            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
         $subPreviousMonthRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereYear('occurred_at', Carbon::now()->subMonth()->year)
-            ->whereMonth('occurred_at', Carbon::now()->subMonth()->month)
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
         $subTodayRevenue = round(((int) \App\Models\MoneyLedger::where('event_type', 'subscription_payment')
-            ->whereDate('occurred_at', Carbon::today())
+            ->whereBetween('occurred_at', [$todayStart, $todayEnd])
             ->sum('amount_paid_piasters')) / 100, 2);
         $subPendingRevenue = round(((int) \App\Models\SubscriptionInvoice::where('status', 'Pending')->sum('due_amount_piasters')) / 100, 2);
         $subRefundedRevenue = (float) \App\Models\SubscriptionPayment::where('payment_status', 'Refunded')->sum('amount');
@@ -120,24 +143,31 @@ class AdminController extends Controller
             $subGrowth = 100.0;
         }
 
-        // Platform Commission Calculations strictly from money_ledger
+        // Platform Commission Calculations strictly from money_ledger (Africa/Cairo boundaries)
         $commissionLifetime = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('platform_share_piasters')) / 100, 2);
         $commissionCurrentMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereYear('occurred_at', Carbon::now()->year)
-            ->whereMonth('occurred_at', Carbon::now()->month)
+            ->whereBetween('occurred_at', [$monthStart, $monthEnd])
             ->sum('platform_share_piasters')) / 100, 2);
         $commissionPreviousMonth = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereYear('occurred_at', Carbon::now()->subMonth()->year)
-            ->whereMonth('occurred_at', Carbon::now()->subMonth()->month)
+            ->whereBetween('occurred_at', [$prevMonthStart, $prevMonthEnd])
             ->sum('platform_share_piasters')) / 100, 2);
         $commissionToday = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)
-            ->whereDate('occurred_at', Carbon::today())
+            ->whereBetween('occurred_at', [$todayStart, $todayEnd])
             ->sum('platform_share_piasters')) / 100, 2);
 
-        // Teacher Earning Payouts Calculations strictly from money_ledger
+        // Teacher Earning Payouts Calculations strictly from money_ledger + funding breakdown
+        $payoutBreakdown = (new \App\Services\FinancialReconciliationService())->computeTeacherPayableBreakdown();
         $lifetimeTeacherRevenue = round(((int) \App\Models\MoneyLedger::whereIn('event_type', $contentTypes)->sum('teacher_share_piasters')) / 100, 2);
-        $paidPayouts = round((float) \App\Models\TeacherPayout::whereIn('status', ['completed', 'paid'])->sum('amount'), 2);
-        $pendingPayouts = max(0.0, round($lifetimeTeacherRevenue - $paidPayouts, 2));
+        $paidPayouts = $payoutBreakdown['totals']['completed_payouts'];
+        $pendingPayouts = $payoutBreakdown['totals']['payable_pending_payouts'];
+        $nonCashTeacherEarnings = $payoutBreakdown['totals']['non_cash_unpayable_earnings'];
+        $cashPlatformCommission = $payoutBreakdown['totals']['cash_platform_commission'];
+        $nonCashPlatformCommission = $payoutBreakdown['totals']['non_cash_platform_commission'];
+
+        // Platform total income = platform share of sales + teacher subscription revenue (excludes teachers' share)
+        $platformTotalIncome = round($commissionLifetime + $subLifetimeRevenue, 2);
+        $platformMonthlyIncome = round($commissionCurrentMonth + $subCurrentMonthRevenue, 2);
+        $realPlatformTotalIncome = round($cashPlatformCommission + $subLifetimeRevenue, 2);
 
         // System analytics logs
         $analytics = [
@@ -158,7 +188,18 @@ class AdminController extends Controller
             'net_monthly_revenue' => $netMonthlyRevenue,
             'recent_transactions' => $recentTransactions,
             'monthly_chart' => $monthlyChart,
-            
+
+            // Platform actual profit / income (distinct from GMV total sales)
+            'platform_total_income' => $platformTotalIncome,
+            'platform_monthly_income' => $platformMonthlyIncome,
+
+            // Funding source & free-enrollment breakdown
+            'funding_summary' => $fundingSummary,
+            'cash_revenue' => $fundingSummary['cash_revenue'],
+            'non_cash_admin_credit_revenue' => $fundingSummary['non_cash_admin_credit_revenue'],
+            'paid_sales_count' => $fundingSummary['paid_sales_count'],
+            'free_enrollments_count' => $fundingSummary['free_enrollments_count'],
+
             // Teacher Subscription metrics
             'sub_lifetime_revenue' => $subLifetimeRevenue,
             'sub_current_month_revenue' => $subCurrentMonthRevenue,
@@ -168,14 +209,24 @@ class AdminController extends Controller
             'sub_refunded_revenue' => $subRefundedRevenue,
             'sub_growth_percentage' => $subGrowth,
 
-            // Revenue Split Metrics
+            // Revenue Split Metrics (canonical + frontend-compatible aliases so Dashboard & Reports always match)
             'commission_lifetime' => $commissionLifetime,
             'commission_current_month' => $commissionCurrentMonth,
             'commission_previous_month' => $commissionPreviousMonth,
             'commission_today' => $commissionToday,
+            'platform_commission_lifetime' => $commissionLifetime,
+            'platform_commission_this_month' => $commissionCurrentMonth,
+            'platform_commission_prev_month' => $commissionPreviousMonth,
+            'platform_commission_today' => $commissionToday,
             'pending_teacher_payouts' => $pendingPayouts,
+            'payable_teacher_payouts' => $pendingPayouts,
+            'non_cash_teacher_earnings' => $nonCashTeacherEarnings,
+            'cash_platform_commission' => $cashPlatformCommission,
+            'non_cash_platform_commission' => $nonCashPlatformCommission,
+            'real_platform_total_income' => $realPlatformTotalIncome,
             'paid_teacher_payouts' => $paidPayouts,
             'lifetime_teacher_revenue' => $lifetimeTeacherRevenue,
+            'teachers_share_total' => $lifetimeTeacherRevenue,
         ];
 
         return response()->json($analytics);
@@ -724,20 +775,55 @@ class AdminController extends Controller
         $range = $request->query('range', 'all');
         $startDate = $request->query('start_date');
         $endDate = $request->query('end_date');
+        $excludeNonCash = filter_var($request->query('exclude_non_cash', false), FILTER_VALIDATE_BOOLEAN);
 
-        $reportData = $this->reportService->getAdminSalesReport($range, $startDate, $endDate);
+        $reportData = $this->reportService->getAdminSalesReport($range, $startDate, $endDate, $excludeNonCash);
+        $rowFundingMap = $reportData['row_funding_map'] ?? [];
+
+        // Subscription revenue in the same period from money_ledger
+        $subQuery = \App\Models\MoneyLedger::where('event_type', 'subscription_payment');
+        \App\Services\MoneyLedgerService::applyPeriodFilter($subQuery, $range, $startDate, $endDate);
+        $subscriptionRevenueTotal = round(((int) $subQuery->sum('amount_paid_piasters')) / 100, 2);
+        $platformTotalIncome = round($reportData['platform_share_total'] + $subscriptionRevenueTotal, 2);
+
+        // Completed payouts per teacher for pending dues reconciliation
+        $completedPayoutsByTeacher = \App\Models\TeacherPayout::whereIn('status', ['completed', 'paid'])
+            ->selectRaw('teacher_id, SUM(amount) as total_paid')
+            ->groupBy('teacher_id')
+            ->pluck('total_paid', 'teacher_id');
+
+        // Lifetime teacher_share per teacher strictly from money_ledger (matches /admin/payouts & /admin/dashboard)
+        $lifetimeTeacherShares = \App\Models\MoneyLedger::whereNotNull('teacher_id')
+            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->selectRaw('teacher_id, SUM(teacher_share_piasters) as total_p')
+            ->groupBy('teacher_id')
+            ->pluck('total_p', 'teacher_id');
 
         // Compute teacher revenue dynamically from money_ledger
         $teachers = User::where('role', 'teacher')->get();
         $teacherRevenue = [];
         foreach ($teachers as $t) {
-            $tReport = $this->reportService->getTeacherRevenueReport($t->id, $range, $startDate, $endDate);
-            if ($tReport['net_revenue'] != 0) {
+            $tReport = $this->reportService->getTeacherRevenueReport(
+                $t->id,
+                $range,
+                $startDate,
+                $endDate,
+                $excludeNonCash,
+                $rowFundingMap
+            );
+            if ($tReport['net_revenue'] != 0 || $tReport['teacher_share'] != 0 || $tReport['free_enrollments_count'] > 0) {
+                $lifetimeEarned = round(((int) ($lifetimeTeacherShares[$t->id] ?? 0)) / 100, 2);
+                $lifetimePaid = round((float) ($completedPayoutsByTeacher[$t->id] ?? 0.0), 2);
                 $teacherRevenue[] = [
+                    'teacher_id' => $t->id,
                     'teacher_name' => $t->name,
                     'total_revenue' => $tReport['net_revenue'],
                     'teacher_share' => $tReport['teacher_share'],
                     'platform_share' => $tReport['system_share'],
+                    'paid_sales_count' => $tReport['paid_sales_count'],
+                    'free_enrollments_count' => $tReport['free_enrollments_count'],
+                    'completed_payouts' => $lifetimePaid,
+                    'pending_dues' => max(0.0, round($lifetimeEarned - $lifetimePaid, 2)),
                 ];
             }
         }
@@ -757,10 +843,17 @@ class AdminController extends Controller
 
         $data = [
             'sales' => $reportData['sales'],
+            'free_enrollments' => $reportData['free_enrollments'],
+            'paid_sales_count' => $reportData['paid_sales_count'],
+            'free_enrollments_count' => $reportData['free_enrollments_count'],
+            'exclude_non_cash' => $excludeNonCash,
+            'funding_summary' => $reportData['funding_summary'],
             'monthly_sales' => $reportData['monthlySales'],
             'total_revenue' => $reportData['total_revenue'],
             'teacher_share_total' => $reportData['teacher_share_total'],
             'platform_share_total' => $reportData['platform_share_total'],
+            'subscription_revenue_total' => $subscriptionRevenueTotal,
+            'platform_total_income' => $platformTotalIncome,
             'range' => $range,
             'teacher_revenue' => $teacherRevenue,
             'refund_logs' => $refundLogs,
@@ -1497,12 +1590,41 @@ class AdminController extends Controller
     public function deleteCourse(Request $request, $id)
     {
         $course = Course::findOrFail($id);
-        
+
         $isLinked = \DB::table('course_bundle_items')->where('child_id', $id)->exists();
         if ($isLinked) {
             return response()->json([
                 'message' => "هذا الكورس مستخدم داخل كورس مجمع.\nلا يمكن حذفه قبل إزالة الربط."
             ], 400);
+        }
+
+        $hasFinancialRecords = \App\Models\MoneyLedger::where('course_id', $id)->exists()
+            || \App\Models\PaymentHistory::where('course_id', $id)->exists()
+            || Enrollment::where('course_id', $id)->exists();
+
+        if ($hasFinancialRecords) {
+            if ($request->boolean('archive') && \Illuminate\Support\Facades\Schema::hasColumn('courses', 'deleted_at')) {
+                $course->is_published = false;
+                $course->deleted_at = now();
+                $course->save();
+
+                \App\Models\AdminActivityLog::create([
+                    'admin_name' => $request->user()->name,
+                    'action_type' => "Archived Course (Soft Delete): {$course->title}",
+                    'deleted_count' => 1,
+                    'ip_address' => $request->ip(),
+                ]);
+
+                return response()->json([
+                    'message' => 'تمت أرشفة الكورس (حذف ناعم) مع الحفاظ على كافة السجلات المالية المرتبطة به.',
+                    'archived' => true,
+                ]);
+            }
+
+            return response()->json([
+                'message' => 'لا يمكن حذف هذا الكورس نهائياً لوجود مبيعات أو سجلات مالية أو اشتراكات مرتبطة به. يمكنك إلغاء نشره أو أرشفته بدلاً من الحذف للحفاظ على السجل المالي.',
+                'has_financial_records' => true,
+            ], 422);
         }
 
         $adminName = $request->user()->name;
@@ -1661,14 +1783,36 @@ class AdminController extends Controller
                         ->latest()
                         ->first();
 
-                    $teacherAmount = $te ? (float)$te->amount : round($amount * 0.8, 2);
-                    $platformAmount = $pe ? (float)$pe->amount : round($amount * 0.2, 2);
+                    $origLedger = \App\Models\MoneyLedger::where('source_table', 'payment_histories')
+                        ->where('source_id', $ph->id)
+                        ->first();
+
+                    $amountPiasters = (int) round(((float) $amount) * 100);
+                    if ($origLedger) {
+                        $teacherPiasters = (int) $origLedger->teacher_share_piasters;
+                        $platformPiasters = (int) $origLedger->platform_share_piasters;
+                        $teacherAmount = round($teacherPiasters / 100, 2);
+                        $platformAmount = round($platformPiasters / 100, 2);
+                    } else {
+                        $rate = $ph->commission_rate !== null
+                            ? (float) $ph->commission_rate
+                            : \App\Services\MoneyLedgerService::resolveCommissionRate((int) $teacherId);
+                        $platformPiasters = $pe
+                            ? (int) round(((float) $pe->amount) * 100)
+                            : (int) round($amountPiasters * ($rate / 100));
+                        $teacherPiasters = $te
+                            ? (int) round(((float) $te->amount) * 100)
+                            : ($amountPiasters - $platformPiasters);
+                        $teacherAmount = round($teacherPiasters / 100, 2);
+                        $platformAmount = round($platformPiasters / 100, 2);
+                    }
 
                     // Reversing Payment History
-                    \App\Models\PaymentHistory::create([
+                    $revPh = \App\Models\PaymentHistory::create([
                         'student_id' => $studentId,
                         'teacher_id' => $teacherId,
                         'amount' => -$amount,
+                        'commission_rate' => $ph->commission_rate ?? 0,
                         'course_id' => $enrollment->course_id,
                         'package_id' => $enrollment->package_id,
                         'lesson_id' => $enrollment->lesson_id,
@@ -1676,6 +1820,28 @@ class AdminController extends Controller
                         'payment_method' => $ph->payment_method,
                         'status' => 'refunded',
                     ]);
+
+                    // Reversing Money Ledger entry (keeps single source of truth exact on refunds)
+                    if ($amountPiasters > 0) {
+                        \App\Services\MoneyLedgerService::recordEvent([
+                            'event_type' => 'refund',
+                            'amount_paid_piasters' => -$amountPiasters,
+                            'teacher_share_piasters' => -$teacherPiasters,
+                            'platform_share_piasters' => -$platformPiasters,
+                            'teacher_id' => $teacherId,
+                            'student_id' => $studentId,
+                            'course_id' => $enrollment->course_id,
+                            'package_id' => $enrollment->package_id,
+                            'lesson_id' => $enrollment->lesson_id,
+                            'purchase_code_id' => $ph->purchase_code_id,
+                            'payment_method' => $ph->payment_method,
+                            'funding_source' => $origLedger?->funding_source,
+                            'source_table' => 'payment_histories',
+                            'source_id' => $revPh->id,
+                            'description' => 'إلغاء واسترجاع عملية شراء ورصيد المحفظة',
+                            'occurred_at' => now(),
+                        ]);
+                    }
 
                     // Reversing Teacher Earning
                     \App\Models\TeacherEarning::create([
@@ -1751,43 +1917,100 @@ class AdminController extends Controller
      */
     public function adjustStudentWallet(Request $request, $studentId)
     {
-        $request->validate([
+        $validated = $request->validate([
             'action' => 'required|string|in:increase,decrease',
             'amount' => 'required|numeric|min:0.01',
-            'description' => 'nullable|string',
+            'reason' => 'required|string|min:3|max:500',
+            'category' => 'required|string|in:gift,compensation,cash_received,test,correction',
+            'receipt_reference' => 'nullable|string|max:128',
+            'description' => 'nullable|string|max:500',
+        ], [
+            'reason.required' => 'يرجى إدخال سبب التعديل المالي للمحفظة (إلزامي لأغراض الشفافية والمراجعة).',
+            'reason.min' => 'سبب التعديل يجب ألا يقل عن 3 أحرف.',
+            'category.required' => 'يرجى تحديد تصنيف التعديل (هدية، تعويض، إيداع نقدي مستلم، اختبار، تصحيح).',
+            'category.in' => 'تصنيف التعديل غير صالح.',
+            'amount.min' => 'يجب إدخال مبلغ موجب أكبر من صفر.',
         ]);
 
-        $action = $request->action;
-        $amount = $request->amount;
+        $action = $validated['action'];
+        $amount = round((float) $validated['amount'], 2);
+        $reason = trim((string) $validated['reason']);
+        $category = $validated['category'];
+        $receiptRef = isset($validated['receipt_reference']) ? trim((string) $validated['receipt_reference']) : null;
         $admin = $request->user();
 
-        return DB::transaction(function () use ($studentId, $action, $amount, $admin, $request) {
-            $wallet = Wallet::firstOrCreate(['student_id' => $studentId], ['balance' => 0.00]);
-            
+        $categoryLabels = [
+            'gift' => 'هدية',
+            'compensation' => 'تعويض',
+            'cash_received' => 'إيداع نقدي مستلم',
+            'test' => 'اختبار',
+            'correction' => 'تصحيح',
+        ];
+        $cashStatus = match ($category) {
+            'cash_received' => 'cash',
+            'test' => 'test',
+            default => 'non_cash',
+        };
+        $catLabel = $categoryLabels[$category] ?? $category;
+
+        return DB::transaction(function () use ($studentId, $action, $amount, $reason, $category, $catLabel, $cashStatus, $receiptRef, $admin, $request) {
+            $wallet = Wallet::where('student_id', $studentId)->lockForUpdate()->first();
+            if (!$wallet) {
+                $wallet = Wallet::create(['student_id' => $studentId, 'balance' => 0.00]);
+            }
+
+            $balanceBefore = round((float) $wallet->balance, 2);
+
             if ($action === 'increase') {
-                $wallet->balance += $amount;
+                $balanceAfter = round($balanceBefore + $amount, 2);
+                $wallet->balance = $balanceAfter;
                 $wallet->save();
 
-                WalletTransaction::create([
+                $desc = $request->description
+                    ?: "إضافة رصيد إداري ({$catLabel}): {$reason} — بواسطة المسؤول {$admin->name}";
+
+                $tx = \App\Services\MoneyLedgerService::createWalletMovement([
                     'wallet_id' => $wallet->id,
                     'type' => 'recharge',
+                    'source_type' => 'admin_credit',
+                    'cash_status' => $cashStatus,
+                    'category' => $category,
                     'amount' => $amount,
-                    'description' => $request->description ?: 'شحن الرصيد (+ إضافة رصيد بواسطة المسؤول)',
+                    'balance_before' => $balanceBefore,
+                    'balance_after' => $balanceAfter,
+                    'description' => $desc,
+                    'reason' => $reason,
+                    'receipt_reference' => $receiptRef,
+                    'admin_id' => $admin->id,
+                    'admin_name' => $admin->name,
                     'reference_id' => null,
                 ]);
             } else {
-                if ($wallet->balance < $amount) {
-                    return response()->json(['message' => 'رصيد المحفظة الحالي (' . $wallet->balance . ' ج.م) أقل من القيمة المراد خصمها.'], 422);
+                if ($balanceBefore < $amount) {
+                    return response()->json(['message' => 'رصيد المحفظة الحالي (' . $balanceBefore . ' ج.م) أقل من القيمة المراد خصمها.'], 422);
                 }
 
-                $wallet->balance -= $amount;
+                $balanceAfter = round($balanceBefore - $amount, 2);
+                $wallet->balance = $balanceAfter;
                 $wallet->save();
 
-                WalletTransaction::create([
+                $desc = $request->description
+                    ?: "خصم رصيد إداري ({$catLabel}): {$reason} — بواسطة المسؤول {$admin->name}";
+
+                $tx = \App\Services\MoneyLedgerService::createWalletMovement([
                     'wallet_id' => $wallet->id,
                     'type' => 'purchase',
+                    'source_type' => 'admin_debit',
+                    'cash_status' => $cashStatus,
+                    'category' => $category,
                     'amount' => $amount,
-                    'description' => $request->description ?: 'خصم رصيد (- خصم رصيد بواسطة المسؤول)',
+                    'balance_before' => $balanceBefore,
+                    'balance_after' => $balanceAfter,
+                    'description' => $desc,
+                    'reason' => $reason,
+                    'receipt_reference' => $receiptRef,
+                    'admin_id' => $admin->id,
+                    'admin_name' => $admin->name,
                     'reference_id' => null,
                 ]);
             }
@@ -1796,16 +2019,16 @@ class AdminController extends Controller
             \App\Models\FinancialAuditLog::create([
                 'admin_id' => $admin->id,
                 'admin_name' => $admin->name,
-                'action' => "Student Wallet Adjustment ({$action}) (Student ID: {$studentId})",
-                'previous_value' => "Balance: " . ($wallet->balance - ($action === 'increase' ? $amount : -$amount)) . " EGP",
-                'new_value' => "Balance: {$wallet->balance} EGP (Adjustment: " . ($action === 'increase' ? "+{$amount}" : "-{$amount}") . " EGP)",
-                'reason' => $request->description ?: 'تعديل يدوي للمحفظة من الإدارة',
+                'action' => "Student Wallet Adjustment ({$action} / {$category}) (Student ID: {$studentId})",
+                'previous_value' => "Balance: {$balanceBefore} EGP",
+                'new_value' => "Balance: {$balanceAfter} EGP (Adjustment: " . ($action === 'increase' ? "+{$amount}" : "-{$amount}") . " EGP, CashStatus: {$cashStatus})",
+                'reason' => $reason,
                 'ip_address' => $request->ip(),
             ]);
 
             \App\Models\AdminActivityLog::create([
                 'admin_name' => $admin->name,
-                'action_type' => "Wallet Adjustment ({$action}: {$amount} ج.م) for Student ID: {$studentId}",
+                'action_type' => "Wallet Adjustment ({$action}: {$amount} ج.م | {$catLabel}: {$reason}) for Student ID: {$studentId}",
                 'deleted_count' => 0,
                 'ip_address' => $request->ip(),
             ]);
@@ -1813,6 +2036,9 @@ class AdminController extends Controller
             return response()->json([
                 'message' => 'تم تعديل محفظة الطالب بنجاح.',
                 'balance' => $wallet->balance,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $balanceAfter,
+                'transaction' => $tx,
             ]);
         });
     }
@@ -1881,14 +2107,41 @@ class AdminController extends Controller
                         ->latest()
                         ->first();
 
-                    $teacherAmount = $te ? (float)$te->amount : round($amount * 0.8, 2);
-                    $platformAmount = $pe ? (float)$pe->amount : round($amount * 0.2, 2);
+                    $origLedger = \App\Models\MoneyLedger::where('source_table', 'payment_histories')
+                        ->where('source_id', $ph->id)
+                        ->first();
+                    if (!$origLedger) {
+                        $origLedger = \App\Models\MoneyLedger::where('source_table', 'exam_purchases')
+                            ->where('source_id', $purchase->id)
+                            ->first();
+                    }
+
+                    $amountPiasters = (int) round(((float) $amount) * 100);
+                    if ($origLedger) {
+                        $teacherPiasters = (int) $origLedger->teacher_share_piasters;
+                        $platformPiasters = (int) $origLedger->platform_share_piasters;
+                        $teacherAmount = round($teacherPiasters / 100, 2);
+                        $platformAmount = round($platformPiasters / 100, 2);
+                    } else {
+                        $rate = $ph->commission_rate !== null
+                            ? (float) $ph->commission_rate
+                            : \App\Services\MoneyLedgerService::resolveCommissionRate((int) $teacherId);
+                        $platformPiasters = $pe
+                            ? (int) round(((float) $pe->amount) * 100)
+                            : (int) round($amountPiasters * ($rate / 100));
+                        $teacherPiasters = $te
+                            ? (int) round(((float) $te->amount) * 100)
+                            : ($amountPiasters - $platformPiasters);
+                        $teacherAmount = round($teacherPiasters / 100, 2);
+                        $platformAmount = round($platformPiasters / 100, 2);
+                    }
 
                     // Reversing Payment History
-                    \App\Models\PaymentHistory::create([
+                    $revPh = \App\Models\PaymentHistory::create([
                         'student_id' => $studentId,
                         'teacher_id' => $teacherId,
                         'amount' => -$amount,
+                        'commission_rate' => $ph->commission_rate ?? 0,
                         'course_id' => $courseId,
                         'package_id' => null,
                         'lesson_id' => $lesson ? $lesson->id : null,
@@ -1897,6 +2150,27 @@ class AdminController extends Controller
                         'payment_method' => $ph->payment_method,
                         'status' => 'refunded',
                     ]);
+
+                    if ($amountPiasters > 0) {
+                        \App\Services\MoneyLedgerService::recordEvent([
+                            'event_type' => 'refund',
+                            'amount_paid_piasters' => -$amountPiasters,
+                            'teacher_share_piasters' => -$teacherPiasters,
+                            'platform_share_piasters' => -$platformPiasters,
+                            'teacher_id' => $teacherId,
+                            'student_id' => $studentId,
+                            'course_id' => $courseId,
+                            'lesson_id' => $lesson ? $lesson->id : null,
+                            'exam_id' => $exam->id,
+                            'purchase_code_id' => $ph->purchase_code_id,
+                            'payment_method' => $ph->payment_method,
+                            'funding_source' => $origLedger?->funding_source,
+                            'source_table' => 'payment_histories',
+                            'source_id' => $revPh->id,
+                            'description' => 'إلغاء واسترجاع عملية شراء امتحان مدفوع ورصيد المحفظة',
+                            'occurred_at' => now(),
+                        ]);
+                    }
 
                     // Reversing Teacher Earning
                     \App\Models\TeacherEarning::create([
@@ -2238,35 +2512,50 @@ class AdminController extends Controller
      */
     public function listPayouts()
     {
-        // 1. Fetch all teachers and calculate available balance from money_ledger
-        $teachers = \App\Models\User::where('role', 'teacher')->get(['id', 'name', 'email', 'phone']);
-        $teacherIds = $teachers->pluck('id');
-
-        $earnings = \App\Models\MoneyLedger::whereIn('teacher_id', $teacherIds)
-            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
-            ->select('teacher_id', DB::raw('SUM(teacher_share_piasters) as total_earnings_p'))
-            ->groupBy('teacher_id')
-            ->pluck('total_earnings_p', 'teacher_id');
-
-        $payouts = \App\Models\TeacherPayout::whereIn('teacher_id', $teacherIds)
-            ->whereIn('status', ['completed', 'paid'])
-            ->select('teacher_id', DB::raw('SUM(amount) as total_payouts'))
-            ->groupBy('teacher_id')
-            ->pluck('total_payouts', 'teacher_id');
+        // Authoritative computation separating payable (cash/code) from non-cash/admin-credit/test/void earnings
+        $breakdown = (new \App\Services\FinancialReconciliationService())->computeTeacherPayableBreakdown();
 
         $pendingPayouts = [];
-        foreach ($teachers as $teacher) {
-            $totalEarned = round(((int) ($earnings[$teacher->id] ?? 0)) / 100, 2);
-            $totalPaid = round((float) ($payouts[$teacher->id] ?? 0.00), 2);
-            $available = max(0.00, round($totalEarned - $totalPaid, 2));
+        $balances = [];
+        foreach ($breakdown['teachers'] as $teacherId => $row) {
+            $teacher = $row['teacher'];
+            $payableBalance = $row['payable_balance'];
+            $nonCashUnpayable = $row['non_cash_unpayable_earnings'];
+            $payableEarned = $row['payable_earned'];
+            $totalEarnedAll = $row['total_teacher_share'];
+            $totalPaid = $row['completed_payouts'];
 
-            if ($available > 0 || $totalPaid > 0) {
+            if ($payableBalance > 0 || $nonCashUnpayable > 0 || $totalPaid > 0 || $totalEarnedAll > 0) {
                 $pendingPayouts[] = [
                     'teacher_id' => $teacher->id,
-                    'pending_amount' => $available,
+                    'pending_amount' => $payableBalance,
+                    'payable_balance' => $payableBalance,
+                    'non_cash_unpayable_earnings' => $nonCashUnpayable,
+                    'non_cash_status_label' => $nonCashUnpayable > 0 ? 'غير نقدي — غير قابل للصرف' : null,
                     'lifetime_payouts' => $totalPaid,
-                    'total_earned' => $totalEarned,
+                    'total_earned' => $payableEarned,
+                    'total_earned_including_non_cash' => $totalEarnedAll,
+                    'gross_sales' => $row['total_gross_sales'],
+                    'platform_commission' => $row['platform_commission_total'],
                     'teacher' => $teacher,
+                ];
+                // Shape consumed directly by frontend/src/pages/admin/Payouts.tsx
+                $balances[] = [
+                    'id' => $teacher->id,
+                    'name' => $teacher->name,
+                    'email' => $teacher->email,
+                    'phone' => $teacher->phone,
+                    'subject' => $teacher->subject,
+                    'gross_sales' => $row['total_gross_sales'],
+                    'cash_gross_sales' => $row['cash_gross_sales'],
+                    'non_cash_gross_sales' => $row['non_cash_gross_sales'],
+                    'platform_commission' => $row['platform_commission_total'],
+                    'lifetime_earnings' => $payableEarned,
+                    'total_earned_all' => $totalEarnedAll,
+                    'non_cash_unpayable_earnings' => $nonCashUnpayable,
+                    'non_cash_status_label' => $nonCashUnpayable > 0 ? 'غير نقدي — غير قابل للصرف' : null,
+                    'lifetime_payouts' => $totalPaid,
+                    'pending_payout' => $payableBalance,
                 ];
             }
         }
@@ -2277,71 +2566,92 @@ class AdminController extends Controller
             ->get();
 
         return response()->json([
+            'balances' => $balances,
+            'logs' => $payoutHistory,
             'pending_payouts' => $pendingPayouts,
             'payout_history' => $payoutHistory,
+            'summary' => $breakdown['totals'],
         ]);
     }
 
     /**
      * Record a payout to a teacher (Admin).
+     * Strictly blocks paying out earnings funded by admin credit (non-cash) or test/void sales.
      */
     public function createPayout(Request $request)
     {
         $request->validate([
             'teacher_id' => 'required|exists:users,id',
             'amount' => 'required|numeric|min:0.01',
+            'payment_method' => 'nullable|string|max:48',
+            'receipt_reference' => 'nullable|string|max:128',
             'notes' => 'nullable|string',
         ]);
 
-        $teacherId = $request->teacher_id;
-        $amount = round((float)$request->amount, 2);
+        $teacherId = (int) $request->teacher_id;
+        $amount = round((float) $request->amount, 2);
 
         return DB::transaction(function () use ($teacherId, $amount, $request) {
             // Lock teacher record to prevent concurrent double-payouts
-            $teacher = \App\Models\User::where('id', $teacherId)->lockForUpdate()->first();
+            \App\Models\User::where('id', $teacherId)->lockForUpdate()->first();
 
-            // Calculate current available balance strictly from money_ledger under lock
-            $totalEarningsPiasters = (int) \App\Models\MoneyLedger::where('teacher_id', $teacherId)
-                ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
-                ->sum('teacher_share_piasters');
-            $totalEarnings = round($totalEarningsPiasters / 100, 2);
-            $totalPaidOut = (float) \App\Models\TeacherPayout::where('teacher_id', $teacherId)
-                ->whereIn('status', ['completed', 'paid'])
-                ->sum('amount');
-            $availableBalance = max(0.00, round($totalEarnings - $totalPaidOut, 2));
+            $breakdown = (new \App\Services\FinancialReconciliationService())->computeTeacherPayableBreakdown($teacherId);
+            $teacherRow = $breakdown['teachers'][$teacherId] ?? null;
 
-            if ($amount > $availableBalance) {
+            $availablePayableBalance = $teacherRow ? $teacherRow['payable_balance'] : 0.00;
+            $nonCashUnpayable = $teacherRow ? $teacherRow['non_cash_unpayable_earnings'] : 0.00;
+
+            if ($availablePayableBalance <= 0 && $nonCashUnpayable > 0) {
                 return response()->json([
-                    'message' => "المبلغ المحدد ({$amount} ج.م) أكبر من الرصيد المتاح للمعلم ({$availableBalance} ج.م)."
+                    'message' => "لا يمكن صرف هذه المستحقات ({$nonCashUnpayable} ج.م) لأنها ممولة برصيد إداري غير نقدي أو حسابات تجريبية (غير قابل للصرف).",
+                    'payable_balance' => 0.00,
+                    'non_cash_unpayable_earnings' => $nonCashUnpayable,
+                ], 422);
+            }
+
+            if ($amount > $availablePayableBalance) {
+                $extraMsg = $nonCashUnpayable > 0
+                    ? " (يوجد {$nonCashUnpayable} ج.م غير نقدي/تجريبي مستبعد من الصرف)."
+                    : '';
+                return response()->json([
+                    'message' => "المبلغ المحدد ({$amount} ج.م) أكبر من الرصيد النقدي القابل للصرف للمعلم ({$availablePayableBalance} ج.م).{$extraMsg}",
+                    'payable_balance' => $availablePayableBalance,
+                    'non_cash_unpayable_earnings' => $nonCashUnpayable,
                 ], 422);
             }
 
             // Create payout record with canonical status 'completed'
+            $notes = trim((string) ($request->notes ?? ''));
+            if ($request->filled('receipt_reference')) {
+                $notes = trim($notes . ' | مرجع الإيصال: ' . $request->receipt_reference);
+            }
+
             $payout = \App\Models\TeacherPayout::create([
                 'teacher_id' => $teacherId,
                 'amount' => $amount,
                 'status' => 'completed',
+                'payment_method' => $request->input('payment_method', 'bank_transfer'),
                 'payout_date' => now(),
-                'notes' => $request->notes,
+                'notes' => $notes ?: null,
             ]);
 
-            $newRemainingBalance = max(0.00, round($availableBalance - $amount, 2));
+            $newRemainingBalance = max(0.00, round($availablePayableBalance - $amount, 2));
 
             // Create Financial Audit Log Entry
             \App\Models\FinancialAuditLog::create([
                 'admin_id' => $request->user()->id,
                 'admin_name' => $request->user()->name,
                 'action' => "Teacher Earning Payout Recorded (Teacher ID: {$teacherId})",
-                'previous_value' => "Available Balance: {$availableBalance} EGP",
-                'new_value' => "Paid: {$amount} EGP, Remaining: {$newRemainingBalance} EGP",
-                'reason' => $request->notes ?: 'تحويل أرباح المعلم من الإدارة',
+                'previous_value' => "Available Payable Balance: {$availablePayableBalance} EGP",
+                'new_value' => "Paid: {$amount} EGP, Remaining Payable: {$newRemainingBalance} EGP",
+                'reason' => $notes ?: 'تحويل أرباح المعلم النقدية من الإدارة',
                 'ip_address' => $request->ip(),
             ]);
 
             // Create Admin Activity Log
             \App\Models\AdminActivityLog::create([
                 'admin_name' => $request->user()->name,
-                'action_type' => "تسجيل عملية دفع للمعلم ID: {$teacherId} بقيمة {$amount} ج.م (المتبقي: {$newRemainingBalance} ج.م)",
+                'action_type' => "تسجيل عملية دفع للمعلم ID: {$teacherId} بقيمة {$amount} ج.م (المتبقي القابل للصرف: {$newRemainingBalance} ج.م)",
                 'ip_address' => $request->ip(),
             ]);
 

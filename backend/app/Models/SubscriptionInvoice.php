@@ -25,9 +25,15 @@ class SubscriptionInvoice extends Model
         'paid_amount_piasters',
         'due_amount_piasters',
         'status',
+        'payment_method',
+        'is_non_cash',
+        'is_test',
+        'receipt_reference',
         'idempotency_key',
         'notes',
+        'rejected_reason',
         'confirmed_by',
+        'confirmed_by_name',
         'paid_at',
     ];
 
@@ -41,6 +47,8 @@ class SubscriptionInvoice extends Model
         'total_amount_piasters' => 'integer',
         'paid_amount_piasters' => 'integer',
         'due_amount_piasters' => 'integer',
+        'is_non_cash' => 'boolean',
+        'is_test' => 'boolean',
         'paid_at' => 'datetime',
     ];
 

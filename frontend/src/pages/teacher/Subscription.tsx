@@ -24,6 +24,7 @@ import { useModalStore } from '../../store/modalStore'
 import { useSubmitGuard } from '../../hooks/useSubmitGuard'
 import { postApprovalPath } from '../../utils/teacherRouting'
 import { formatGradeName } from '../../utils/formatters'
+import TeacherFinanceTabs from '../../components/teacher/TeacherFinanceTabs'
 
 interface SubscriptionPlanInfo {
   id: number
@@ -72,6 +73,14 @@ interface TeacherSubscriptionPayload {
   is_expired: boolean
   requires_attention: boolean
   active_students: number
+  paid_students?: number
+  free_only_students?: number
+  free_vs_paid_students?: {
+    active_students: number
+    paid_students: number
+    free_only_students: number
+    student_cap: number
+  }
   overage_students: number
   base_amount: number
   base_amount_formatted: string
@@ -278,6 +287,8 @@ export default function Subscription() {
       <SEO title="إدارة الاشتراك والفواتير | منصة خطوتك" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 min-w-0">
+        <TeacherFinanceTabs />
+
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1 min-w-0">
@@ -335,6 +346,31 @@ export default function Subscription() {
             ))}
           </div>
         )}
+
+        {/* Free vs Paid Students Breakdown (Decision #2: free-course students count toward student cap for Bunny bandwidth) */}
+        <div className="bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-black text-[var(--text-color)] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[var(--primary-color)]" />
+              <span>تفصيل الطلاب المحتسبين ضمن حد الباقة (مدفوع مقابل مجاني)</span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              يُحتسب طلاب الكورسات المجانية ضمن السعة الاستيعابية للباقة نظراً لاستهلاكهم بث الفيديو على الخادم.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 text-xs shrink-0">
+            <div className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-black">
+              طلاب مدفوعون: {data.free_vs_paid_students?.paid_students ?? data.paid_students ?? 0}
+            </div>
+            <div className="px-3.5 py-2 rounded-xl bg-sky-500/10 border border-sky-500/25 text-sky-400 font-black">
+              طلاب مجانيون فقط: {data.free_vs_paid_students?.free_only_students ?? data.free_only_students ?? 0}
+            </div>
+            <div className="px-3.5 py-2 rounded-xl bg-[var(--card-inner-bg)] border border-[var(--border-color)] text-[var(--text-color)] font-black">
+              الإجمالي: {data.active_students}
+              {data.plan.student_cap > 0 ? ` / ${data.plan.student_cap}` : ''}
+            </div>
+          </div>
+        </div>
 
         {/* Row 1: Plan Card + Invoice Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

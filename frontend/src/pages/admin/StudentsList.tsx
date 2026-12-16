@@ -63,6 +63,7 @@ export default function StudentsList() {
   const [loadingEnrollments, setLoadingEnrollments] = React.useState(false)
   const [adjustAction, setAdjustAction] = React.useState<'increase' | 'decrease'>('increase')
   const [adjustAmount, setAdjustAmount] = React.useState('')
+  const [adjustCategory, setAdjustCategory] = React.useState('gift')
   const [adjustDescription, setAdjustDescription] = React.useState('')
   const [submittingAdjustment, setSubmittingAdjustment] = React.useState(false)
 
@@ -290,13 +291,19 @@ export default function StudentsList() {
       useModalStore.getState().showToast('يرجى إدخال مبلغ صحيح أكبر من صفر.', 'error')
       return
     }
+    if (adjustDescription.trim().length < 3) {
+      useModalStore.getState().showToast('يرجى إدخال سبب التعديل المالي (3 أحرف على الأقل).', 'error')
+      return
+    }
 
     setSubmittingAdjustment(true)
     try {
       const res = await API.post(`/admin/students/${viewStudentItem.id}/wallet/adjust`, {
         action: adjustAction,
         amount: amt,
-        description: adjustDescription
+        category: adjustCategory,
+        reason: adjustDescription.trim(),
+        description: adjustDescription.trim()
       })
       useModalStore.getState().showToast(res.data.message || 'تم تعديل محفظة الطالب بنجاح.', 'success')
       setAdjustAmount('')
@@ -726,13 +733,30 @@ export default function StudentsList() {
                       </button>
                     </div>
 
-                    <div className="space-y-1 sm:col-span-3">
-                      <label className="text-[10px] font-semibold text-slate-400 block">ملاحظات أو سبب تعديل الرصيد (اختياري)</label>
+                    <div className="space-y-1 sm:col-span-1">
+                      <label className="text-[10px] font-semibold text-slate-400 block">التصنيف (إلزامي) *</label>
+                      <select
+                        value={adjustCategory}
+                        onChange={(e) => setAdjustCategory(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-850 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-brand-primary text-slate-200"
+                      >
+                        <option value="gift">هدية (غير نقدي)</option>
+                        <option value="compensation">تعويض (غير نقدي)</option>
+                        <option value="cash_received">إيداع نقدي مستلم (نقدي)</option>
+                        <option value="test">اختبار (تجريبي)</option>
+                        <option value="correction">تصحيح (غير نقدي)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-[10px] font-semibold text-slate-400 block">سبب تعديل الرصيد (إلزامي) *</label>
                       <input
                         type="text"
+                        required
+                        minLength={3}
                         value={adjustDescription}
                         onChange={(e) => setAdjustDescription(e.target.value)}
-                        placeholder="مثال: تعديل رصيد الطالب يدوياً بواسطة الإدارة"
+                        placeholder="مثال: تعويض فني أو إيداع نقدي مستلم..."
                         className="w-full bg-slate-950 border border-slate-850 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-brand-primary text-slate-200"
                       />
                     </div>

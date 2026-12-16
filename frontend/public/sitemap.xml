@@ -1,112 +1,194 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://khotwtak.com</loc>
+    <loc>https://manst-khatwtak.vercel.app/</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/courses</loc>
+    <loc>https://manst-khatwtak.vercel.app/courses</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teachers</loc>
+    <loc>https://manst-khatwtak.vercel.app/teachers</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/monthly-exams</loc>
+    <loc>https://manst-khatwtak.vercel.app/departments</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/departments</loc>
+    <loc>https://manst-khatwtak.vercel.app/monthly-exams</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/chemistry</loc>
+    <loc>https://manst-khatwtak.vercel.app/teacher</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/login</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/register</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/chemistry</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/physics</loc>
+    <loc>https://manst-khatwtak.vercel.app/physics</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/arabic</loc>
+    <loc>https://manst-khatwtak.vercel.app/arabic</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/grade-1-secondary</loc>
+    <loc>https://manst-khatwtak.vercel.app/grade-1-secondary</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/grade-2-secondary</loc>
+    <loc>https://manst-khatwtak.vercel.app/grade-2-secondary</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/grade-3-secondary</loc>
+    <loc>https://manst-khatwtak.vercel.app/grade-3-secondary</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D9%85%D8%AD%D9%85%D9%88%D8%AF</loc>
+    <loc>https://manst-khatwtak.vercel.app/departments/school</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/programming</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/tech</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/business</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/design</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/marketing</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/languages</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/skills</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/ai_data_science_1788137065879</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/mhadr-kanony</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/departments/university</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://manst-khatwtak.vercel.app/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D9%85%D8%AD%D9%85%D9%88%D8%AF</loc>
+    <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D8%AE%D8%A7%D9%84%D8%AF-%D9%85%D8%AD%D9%85%D9%88%D8%AF</loc>
+    <loc>https://manst-khatwtak.vercel.app/teacher/%D8%AE%D8%A7%D9%84%D8%AF-%D9%85%D8%AD%D9%85%D9%88%D8%AF</loc>
+    <lastmod>2026-08-30</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D8%B9%D9%8A</loc>
+    <loc>https://manst-khatwtak.vercel.app/teacher/%D8%AF%D9%83%D8%AA%D9%88%D8%B1-%D8%A7%D8%A8%D8%B1%D8%A7%D9%8A%D9%87%D9%85-%D9%81%D8%B1%D8%AC</loc>
+    <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D8%AA%D9%8A%D8%B3%D8%AA</loc>
+    <loc>https://manst-khatwtak.vercel.app/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D8%A3%D8%AD%D9%85%D8%AF</loc>
+    <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D8%AF%D9%83%D8%AA%D9%88%D8%B1-%D8%A7%D8%A8%D8%B1%D8%A7%D9%8A%D9%87%D9%85-%D9%81%D8%B1%D8%AC</loc>
+    <loc>https://manst-khatwtak.vercel.app/teacher/%D8%AC%D9%85%D8%B9%D9%87-%D8%A7%D9%84%D8%B9%D9%8A%D8%A7%D8%AF%D9%8A</loc>
+    <lastmod>2026-12-15</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D9%85%D8%AD%D9%85%D8%AF-%D8%A3%D8%AD%D9%85%D8%AF</loc>
+    <loc>https://manst-khatwtak.vercel.app/course/%D9%85%D9%86%D9%87%D8%AC-%D8%A7%D9%84%D9%87%D9%86%D8%AF%D8%B3%D9%87-%D8%AA%D8%A7%D9%84%D8%AA%D8%A9-%D8%A7%D8%B9%D8%AF%D8%A7%D8%AF%D9%8A-%D9%83%D8%A7%D9%85%D9%84-2027</loc>
+    <lastmod>2026-12-15</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://khotwtak.com/teacher/%D8%AC%D9%85%D8%B9%D9%87-%D8%A7%D9%84%D8%B9%D9%8A%D8%A7%D8%AF%D9%8A</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://khotwtak.com/course/course-rgyPt</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://khotwtak.com/course/0000</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://khotwtak.com/course/jd-sj</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://khotwtak.com/course/%D8%A7%D9%84%D9%83%D9%88%D8%B1%D8%B3-%D8%A7%D9%84%D8%AA%D8%A3%D8%B3%D9%8A%D8%B3-%D9%81%D9%8A-%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6%D9%8A%D8%A7%D8%AA</loc>
+    <loc>https://manst-khatwtak.vercel.app/course/%D8%A7%D9%84%D9%83%D9%88%D8%B1%D8%B3-%D8%A7%D9%84%D8%AA%D8%A3%D8%B3%D9%8A%D8%B3-%D9%81%D9%8A-%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6%D9%8A%D8%A7%D8%AA</loc>
+    <lastmod>2026-10-09</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>

@@ -2,6 +2,7 @@ import React from 'react'
 import API from '../../services/api'
 import { Wallet, Calendar, Filter, BookOpen, Package, Clock, TrendingUp, CreditCard, Award, CheckCircle, Download, Search, ArrowUpDown, User, Hash, FileSpreadsheet, AlertCircle, X } from 'lucide-react'
 import { useModalStore } from '../../store/modalStore'
+import TeacherFinanceTabs from '../../components/teacher/TeacherFinanceTabs'
 
 interface SummaryData {
   total_revenue: number
@@ -229,16 +230,17 @@ export default function RevenueReport() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-12 space-y-10 text-right" dir="rtl">
-      
+    <div className="max-w-7xl mx-auto px-4 py-10 space-y-8 text-right" dir="rtl">
+      <TeacherFinanceTabs />
+
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between md:items-center gap-4">
         <div>
           <h1 className="text-3xl font-black flex items-center gap-3 justify-start">
             <Wallet className="h-8 w-8 text-brand-primary" />
-            <span>الحساب المالي والتقارير المالية</span>
+            <span>أرباحي والمستحقات المالية</span>
           </h1>
-          <p className="text-sm text-slate-400 font-light mt-1">تتبع مبيعات كورساتك، باقاتك الشهرية، والمحاضرات المفردة بدقة متناهية</p>
+          <p className="text-sm text-slate-400 font-light mt-1">مبيعات كورساتك وامتحاناتك، نصيبك الصافي بعد عمولة المنصة، والرصيد القابل للصرف (مستقل عن رسوم اشتراك الباقة)</p>
         </div>
         
         {/* Filters */}
@@ -308,35 +310,55 @@ export default function RevenueReport() {
         </form>
       )}
 
-      {/* Revenue Breakdown Statistics */}
+      {/* Revenue Breakdown Statistics (Single Source of Truth: money_ledger) */}
       {data && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-brand-card border border-[var(--border-color)] p-6 rounded-3xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 bg-brand-card border border-[var(--border-color)] p-6 rounded-3xl">
           <div className="space-y-1">
-            <span className="text-xs text-slate-400 font-bold">إجمالي المبيعات (Gross Revenue)</span>
-            <div className="text-2xl font-black text-slate-200">
-              {(data.summary.gross_revenue ?? data.summary.total_revenue).toFixed(2)} ج.م
+            <span className="text-xs text-slate-400 font-bold">إجمالي المبيعات (Gross)</span>
+            <div className="text-2xl font-black text-slate-200 tabular-money">
+              {Number((data.summary as any).gross_sales ?? data.summary.gross_revenue ?? data.summary.total_revenue).toFixed(2)} ج.م
             </div>
-            <p className="text-[10px] text-slate-500 font-light">مجموع عمليات الشراء قبل خصم الاسترجاع</p>
+            <p className="text-[10px] text-slate-500 font-light">إجمالي المدفوع من الطلاب قبل العمولة</p>
+          </div>
+          <div className="space-y-1 lg:border-r border-slate-800 lg:pr-4">
+            <span className="text-xs text-indigo-400 font-bold">عمولة المنصة</span>
+            <div className="text-2xl font-black text-indigo-400 tabular-money">
+              {Number((data.summary as any).platform_commission ?? 0).toFixed(2)} ج.م
+            </div>
+            <p className="text-[10px] text-slate-500 font-light">تطبق حسب نظام باقتك وقت البيع</p>
+          </div>
+          <div className="space-y-1 lg:border-r border-slate-800 lg:pr-4">
+            <span className="text-xs text-emerald-400 font-bold">صافي نصيبك (Net)</span>
+            <div className="text-2xl font-black text-emerald-400 tabular-money">
+              {Number((data.summary as any).teacher_share ?? data.summary.net_revenue ?? data.summary.total_revenue).toFixed(2)} ج.م
+            </div>
+            <p className="text-[10px] text-slate-500 font-light">المبيعات مطروحاً منها العمولة والمسترجع</p>
+          </div>
+          <div className="space-y-1 lg:border-r border-slate-800 lg:pr-4">
+            <span className="text-xs text-amber-400 font-bold">المتاح للصرف (نقدي)</span>
+            <div className="text-2xl font-black text-amber-400 tabular-money">
+              {Number((data.summary as any).available_balance ?? 0).toFixed(2)} ج.م
+            </div>
+            {Number((data.summary as any).non_cash_unpayable_earnings ?? 0) > 0 ? (
+              <p className="text-[10px] text-amber-300 font-semibold">
+                + {Number((data.summary as any).non_cash_unpayable_earnings).toFixed(2)} ج.م غير نقدي (غير قابل للصرف)
+              </p>
+            ) : (
+              <p className="text-[10px] text-slate-500 font-light">المتبقي بعد الدفعات المصروفة</p>
+            )}
           </div>
           <div 
             onClick={() => setShowRefundsModal(true)}
-            className="space-y-1 md:border-r border-slate-800 md:pr-6 cursor-pointer hover:bg-slate-900/10 p-2.5 rounded-2xl transition-all border border-transparent hover:border-red-500/10 group text-right"
+            className="space-y-1 lg:border-r border-slate-800 lg:pr-4 cursor-pointer hover:bg-slate-900/10 p-2 rounded-2xl transition-all border border-transparent hover:border-red-500/10 group text-right"
           >
             <div className="flex justify-between items-center">
-              <span className="text-xs text-slate-400 font-bold">المبالغ المسترجعة (Refunded Revenue)</span>
-              <span className="text-[9px] text-red-400 font-black opacity-0 group-hover:opacity-100 transition-opacity">التفاصيل 🔍</span>
+              <span className="text-xs text-slate-400 font-bold">المسترجع</span>
+              <span className="text-[9px] text-red-400 font-black opacity-0 group-hover:opacity-100 transition-opacity">التفاصيل</span>
             </div>
-            <div className="text-2xl font-black text-red-500">
+            <div className="text-2xl font-black text-red-500 tabular-money">
               {(data.summary.refunded_revenue ?? 0).toFixed(2)} ج.م
             </div>
-            <p className="text-[10px] text-slate-500 font-light">إجمالي الاشتراكات التي تم استرجاعها للطلاب (اضغط للتفاصيل)</p>
-          </div>
-          <div className="space-y-1 md:border-r border-slate-800 md:pr-6">
-            <span className="text-xs text-slate-400 font-bold">صافي الأرباح (Net Revenue)</span>
-            <div className="text-2xl font-black text-emerald-400">
-              {(data.summary.net_revenue ?? data.summary.total_revenue).toFixed(2)} ج.م
-            </div>
-            <p className="text-[10px] text-slate-500 font-light">الأرباح الفعلية المحققة بعد خصم المسترجع</p>
+            <p className="text-[10px] text-slate-500 font-light">الاشتراكات المسترجعة للطلاب</p>
           </div>
         </div>
       )}

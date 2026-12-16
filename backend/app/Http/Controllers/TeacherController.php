@@ -892,15 +892,31 @@ class TeacherController extends Controller
                 ];
             });
 
+        $studentBreakdown = \App\Services\TeacherSubscriptionBillingService::getStudentBreakdown($request->user()->id);
+        $teacherSub = \App\Models\TeacherSubscription::with('plan')->where('teacher_id', $request->user()->id)->first();
+        $studentCap = $teacherSub && $teacherSub->plan
+            ? (int) ($teacherSub->plan->student_cap ?: $teacherSub->plan->student_codes ?: $teacherSub->plan->included_codes ?: 0)
+            : 0;
+        $payableInfo = (new \App\Services\FinancialReconciliationService())->computeTeacherPayableBreakdown($request->user()->id);
+        $teacherFin = $payableInfo['teachers'][$request->user()->id] ?? null;
+
         return response()->json([
             'courses_count' => $coursesCount,
             'students_count' => $studentsCount,
             'active_students_count' => $activeStudentsCount,
-            'total_revenue' => $totalRevenue,
+            'free_vs_paid_students' => [
+                'active_students' => $studentBreakdown['active_students'],
+                'paid_students' => $studentBreakdown['paid_students'] ?? 0,
+                'free_only_students' => $studentBreakdown['free_only_students'] ?? 0,
+                'student_cap' => $studentCap,
+            ],
+            'total_revenue' => $teacherFin ? $teacherFin['total_teacher_share'] : $totalRevenue,
             'monthly_revenue' => $monthlyRevenue,
-            'gross_revenue' => $totalGrossRevenue,
+            'gross_revenue' => $teacherFin ? $teacherFin['total_gross_sales'] : $totalGrossRevenue,
             'refunded_revenue' => $totalRefundedRevenue,
-            'net_revenue' => $totalRevenue,
+            'net_revenue' => $teacherFin ? $teacherFin['total_teacher_share'] : $totalRevenue,
+            'payable_balance' => $teacherFin ? $teacherFin['payable_balance'] : 0.0,
+            'non_cash_unpayable_earnings' => $teacherFin ? $teacherFin['non_cash_unpayable_earnings'] : 0.0,
             'course_sales' => $courseSales,
             'exam_sales' => $examSales,
             'total_watch_hours' => $totalWatchHours,
@@ -949,6 +965,33 @@ class TeacherController extends Controller
             'availability' => 'nullable|string|in:online,center,both',
             'is_bundle' => 'nullable|boolean',
         ]);
+
+        // Enforce backend max_courses limit from teacher's subscription plan + override
+        $teacher = $request->user();
+        if ($teacher && $teacher->role === 'teacher') {
+            $sub = \App\Models\TeacherSubscription::with(['plan', 'resourceOverride'])
+                ->where('teacher_id', $teacher->id)
+                ->first();
+            $planMaxCourses = ($sub && $sub->plan && $sub->plan->max_courses !== null)
+                ? (int) $sub->plan->max_courses
+                : 0;
+            $overrideExtraCourses = ($sub && $sub->resourceOverride && isset($sub->resourceOverride->max_courses_override))
+                ? (int) $sub->resourceOverride->max_courses_override
+                : 0;
+            $effectiveMaxCourses = $planMaxCourses > 0 ? ($planMaxCourses + max(0, $overrideExtraCourses)) : 0;
+
+            if ($effectiveMaxCourses > 0) {
+                $currentCourseCount = Course::where('teacher_id', $teacher->id)->count();
+                if ($currentCourseCount >= $effectiveMaxCourses) {
+                    return response()->json([
+                        'message' => "لقد وصلت إلى الحد الأقصى لعدد الكورسات المسموح به في باقتك ({$effectiveMaxCourses} كورسات). يرجى ترقية الباقة لإضافة المزيد.",
+                        'limit_exceeded' => 'max_courses',
+                        'max_courses' => $effectiveMaxCourses,
+                        'current_courses' => $currentCourseCount,
+                    ], 422);
+                }
+            }
+        }
 
         $initialCover = $request->cover_image;
         if ($initialCover === 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500') {
@@ -1069,6 +1112,28 @@ class TeacherController extends Controller
             return response()->json([
                 'message' => "هذا الكورس مستخدم داخل كورس مجمع.\nلا يمكن حذفه قبل إزالة الربط."
             ], 400);
+        }
+
+        $hasFinancialRecords = \App\Models\MoneyLedger::where('course_id', $id)->exists()
+            || \App\Models\PaymentHistory::where('course_id', $id)->exists()
+            || Enrollment::where('course_id', $id)->exists();
+
+        if ($hasFinancialRecords) {
+            if ($request->boolean('archive') && \Illuminate\Support\Facades\Schema::hasColumn('courses', 'deleted_at')) {
+                $course->is_published = false;
+                $course->deleted_at = now();
+                $course->save();
+
+                return response()->json([
+                    'message' => 'تمت أرشفة الكورس مع الحفاظ على كافة السجلات المالية المرتبطة به.',
+                    'archived' => true,
+                ]);
+            }
+
+            return response()->json([
+                'message' => 'لا يمكن حذف هذا الكورس لوجود مبيعات أو اشتراكات مرتبطة به. يمكنك إلغاء نشره (إخفاؤه) للحفاظ على السجل المالي.',
+                'has_financial_records' => true,
+            ], 422);
         }
 
         $courseTitle = $course->title;
@@ -3707,19 +3772,52 @@ class TeacherController extends Controller
             }
         }
 
+        // Authoritative teacher revenue summary from money_ledger + FinancialReconciliationService (single source with Admin)
+        $reconciler = new \App\Services\FinancialReconciliationService();
+        $payableData = $reconciler->computeTeacherPayableBreakdown($teacherId);
+        $teacherFin = $payableData['teachers'][$teacherId] ?? null;
+
+        $authGrossSales = $teacherFin ? $teacherFin['total_gross_sales'] : $grossTotal;
+        $authTeacherShare = $teacherFin ? $teacherFin['total_teacher_share'] : $netTotal;
+        $authPlatformCommission = $teacherFin ? $teacherFin['platform_commission_total'] : 0.00;
+        $authPayableBalance = $teacherFin ? $teacherFin['payable_balance'] : $availableBalance;
+        $authPayableEarned = $teacherFin ? $teacherFin['payable_earned'] : $netTotal;
+        $authNonCashUnpayable = $teacherFin ? $teacherFin['non_cash_unpayable_earnings'] : 0.00;
+        $authCompletedPayouts = $teacherFin ? $teacherFin['completed_payouts'] : $lifetimePayouts;
+
+        // Period totals from money_ledger (Africa/Cairo)
+        $cairoNow = Carbon::now('Africa/Cairo');
+        $mlToday = round(((int) \App\Models\MoneyLedger::where('teacher_id', $teacherId)
+            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->whereBetween('occurred_at', [$cairoNow->copy()->startOfDay()->utc(), $cairoNow->copy()->endOfDay()->utc()])
+            ->sum('teacher_share_piasters')) / 100, 2);
+        $mlMonth = round(((int) \App\Models\MoneyLedger::where('teacher_id', $teacherId)
+            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->whereBetween('occurred_at', [$cairoNow->copy()->startOfMonth()->utc(), $cairoNow->copy()->endOfMonth()->utc()])
+            ->sum('teacher_share_piasters')) / 100, 2);
+        $mlYear = round(((int) \App\Models\MoneyLedger::where('teacher_id', $teacherId)
+            ->whereIn('event_type', \App\Services\MoneyLedgerService::CONTENT_EVENT_TYPES)
+            ->whereBetween('occurred_at', [$cairoNow->copy()->startOfYear()->utc(), $cairoNow->copy()->endOfYear()->utc()])
+            ->sum('teacher_share_piasters')) / 100, 2);
+
         return response()->json([
             'summary' => [
-                'total_revenue' => $netTotal,
-                'revenue_today' => $netToday,
-                'revenue_this_month' => $netThisMonth,
-                'revenue_this_year' => $netThisYear,
-                'gross_revenue' => $grossTotal,
+                'total_revenue' => $authTeacherShare,
+                'revenue_today' => $mlToday,
+                'revenue_this_month' => $mlMonth,
+                'revenue_this_year' => $mlYear,
+                'gross_revenue' => $authGrossSales,
+                'gross_sales' => $authGrossSales,
+                'platform_commission' => $authPlatformCommission,
+                'teacher_share' => $authTeacherShare,
                 'refunded_revenue' => $refundTotal,
-                'net_revenue' => $netTotal,
-                'available_balance' => $availableBalance,
-                'lifetime_payouts' => $lifetimePayouts,
+                'net_revenue' => $authTeacherShare,
+                'payable_earned' => $authPayableEarned,
+                'available_balance' => $authPayableBalance,
+                'non_cash_unpayable_earnings' => $authNonCashUnpayable,
+                'lifetime_payouts' => $authCompletedPayouts,
                 'refund_count' => count($refundsList),
-                'refund_rate' => $grossTotal > 0 ? round(($refundTotal / $grossTotal) * 100, 2) : 0,
+                'refund_rate' => $authGrossSales > 0 ? round(($refundTotal / $authGrossSales) * 100, 2) : 0,
             ],
             'breakdown' => $breakdown,
             'bundle_details' => array_values($bundleDetails),

@@ -28,6 +28,8 @@ export const GRADE_LABELS: Record<string, string> = {
   '1_secondary': 'الصف الأول الثانوي',
   sec_1: 'الصف الأول الثانوي',
   secondary_1: 'الصف الأول الثانوي',
+  'alsf-alaol-bkalorya': 'الصف الأول بكالوريا',
+  alsf_alaol_bkalorya: 'الصف الأول بكالوريا',
 
   secondary: 'المرحلة الثانوية',
 
@@ -79,18 +81,31 @@ export const GRADE_LABELS: Record<string, string> = {
   primary_1: 'الصف الأول الابتدائي',
 
   primary: 'المرحلة الابتدائية',
+
+  // University years (المرحلة الجامعية)
+  'alfrkh-alaoly': 'الفرقة الأولى',
+  alfrkh_alaoly: 'الفرقة الأولى',
+  'alfrkh-altany': 'الفرقة الثانية',
+  alfrkh_altany: 'الفرقة الثانية',
+  'alfrkh-altalh': 'الفرقة الثالثة',
+  alfrkh_altalh: 'الفرقة الثالثة',
+  'alfrkh-alrabaah': 'الفرقة الرابعة',
+  alfrkh_alrabaah: 'الفرقة الرابعة',
+  university: 'المرحلة الجامعية',
+  faclty: 'المرحلة الجامعية',
+  general: 'المرحلة العامة',
 }
 
 export const SUBJECT_LABELS: Record<string, string> = {
   chemistry: 'الكيمياء',
   physics: 'الفيزياء',
   biology: 'الأحياء',
-  integrated_science: 'علوم متكاملة',
+  integrated_science: 'العلوم المتكاملة',
   science: 'العلوم',
   math: 'الرياضيات',
   mathematics: 'الرياضيات',
-  pure_math: 'رياضيات بحتة',
-  applied_math: 'رياضيات تطبيقية',
+  pure_math: 'الرياضيات البحتة',
+  applied_math: 'الرياضيات التطبيقية',
   arabic: 'اللغة العربية',
   english: 'اللغة الإنجليزية',
   french: 'اللغة الفرنسية',
@@ -101,6 +116,37 @@ export const SUBJECT_LABELS: Record<string, string> = {
   geography: 'الجغرافيا',
   philosophy: 'الفلسفة والمنطق',
   psychology: 'علم النفس والاجتماع',
+  kanon: 'القانون',
+  law: 'القانون',
+  programming: 'البرمجة',
+  tech: 'التكنولوجيا',
+  web_dev: 'تطوير المواقع',
+  frontend: 'تطوير الواجهات',
+  backend: 'تطوير الخلفيات',
+  mobile_dev: 'تطوير تطبيقات الموبايل',
+  python_ai: 'بايثون والذكاء الاصطناعي',
+  cybersecurity: 'الأمن السيبراني',
+  business: 'التجارة والأعمال',
+  ecommerce: 'التجارة الإلكترونية',
+  project_mgmt: 'إدارة المشاريع',
+  accounting: 'المحاسبة والمالية',
+  entrepreneurship: 'ريادة الأعمال',
+  design: 'التصميم والإبداع',
+  ui_ux: 'تصميم الواجهات UI/UX',
+  graphic_design: 'التصميم الجرافيكي',
+  motion_graphics: 'المونتاج والموشن جرافيك',
+  '3d_modeling': 'النمذجة ثلاثية الأبعاد',
+  languages: 'اللغات والترجمة',
+  english_business: 'الإنجليزية للأعمال',
+  ielts_toefl: 'تحضير الآيلتس والتوفل',
+  marketing: 'التسويق الرقمي',
+  social_media: 'التسويق عبر السوشيال ميديا',
+  seo: 'تحسين محركات البحث SEO',
+  digital_ads: 'الإعلانات الممولة',
+  skills: 'المهارات المهنية',
+  freelancing: 'العمل الحر',
+  soft_skills: 'مهارات التواصل',
+  public_speaking: 'الإلقاء والخطابة',
   all: 'جميع المواد الدراسية',
 }
 
@@ -110,6 +156,13 @@ export const EXAM_STATUS_LABELS: Record<string, string> = {
   graded: 'تم التصحيح',
   timed_out: 'انتهى الوقت',
   terminated: 'تم الإنهاء (مخالفة)',
+}
+
+export function normalizeStageName(name?: string | null): string {
+  if (!name) return ''
+  const trimmed = String(name).trim()
+  if (trimmed === 'المرحلة الجامعيه') return 'المرحلة الجامعية'
+  return trimmed
 }
 
 /**
@@ -146,22 +199,179 @@ export function formatGradeName(grade?: string | null): string {
 }
 
 /**
- * Formats a raw subject slug or enum into its Arabic name.
- * e.g., 'biology' -> 'الأحياء'
- * e.g., 'الأحياء' -> 'الأحياء'
+ * Splits a raw single or multi-value subject string (e.g. "integrated_science,physics"
+ * or "math,مع العيادي الرياضه علي الهادي") into clean Arabic subject labels.
+ * Discards stray slogans/bio fragments when real subjects are already present.
  */
-export function formatSubjectName(subject?: string | null): string {
-  if (!subject) return ''
-  const trimmed = subject.trim()
-  if (!trimmed) return ''
+export function formatSubjectList(
+  subject?: string | null,
+  options?: { bio?: string | null }
+): string[] {
+  if (!subject) return []
+  const rawParts = String(subject)
+    .split(/[,،/|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
 
-  // Already contains Arabic characters
-  if (/[\u0600-\u06FF]/.test(trimmed)) {
-    return trimmed
+  if (rawParts.length === 0) return []
+
+  const normalizedBio = (options?.bio || '').replace(/\s+/g, ' ').trim()
+  const knownLabels: string[] = []
+  const fallbackLabels: string[] = []
+
+  for (const part of rawParts) {
+    const cleanPart = part.replace(/\s+/g, ' ').trim()
+    if (!cleanPart) continue
+
+    const slugKey = cleanPart.toLowerCase().replace(/[\s-]+/g, '_')
+    if (SUBJECT_LABELS[slugKey]) {
+      knownLabels.push(SUBJECT_LABELS[slugKey])
+      continue
+    }
+
+    // Check taxonomy store if available
+    try {
+      const fromStore = useTaxonomyStore.getState().getSubjectName(cleanPart)
+      if (fromStore && fromStore !== cleanPart && /[\u0600-\u06FF]/.test(fromStore)) {
+        knownLabels.push(fromStore)
+        continue
+      }
+    } catch {}
+
+    // Ignore exact bio duplication or long promotional slogans (> 3 words) when embedded in a multi-value field
+    if (normalizedBio && cleanPart === normalizedBio) {
+      continue
+    }
+    const wordCount = cleanPart.split(/\s+/).length
+    if (rawParts.length > 1 && wordCount > 3) {
+      continue
+    }
+
+    // Keep clean Arabic subject names; avoid exposing raw lowercase English database slugs if unknown
+    if (/[\u0600-\u06FF]/.test(cleanPart)) {
+      fallbackLabels.push(cleanPart)
+    } else if (/^[a-z0-9_-]+$/i.test(cleanPart)) {
+      // Safe fallback for any unmapped slug: humanize gently rather than leaking underscores
+      fallbackLabels.push(cleanPart.replace(/[_-]+/g, ' '))
+    } else {
+      fallbackLabels.push(cleanPart)
+    }
   }
 
-  const normalized = trimmed.toLowerCase().replace(/[\s-]+/g, '_')
-  return SUBJECT_LABELS[normalized] || trimmed
+  const combined = knownLabels.length > 0 ? [...knownLabels, ...fallbackLabels.filter((l) => /[\u0600-\u06FF]/.test(l) && l.split(/\s+/).length <= 3)] : fallbackLabels
+  return Array.from(new Set(combined))
+}
+
+/**
+ * Formats a raw subject slug or comma-separated subject string into clean Arabic.
+ * e.g., 'integrated_science,physics' -> 'العلوم المتكاملة • الفيزياء'
+ * e.g., 'kanon' -> 'القانون'
+ */
+export function formatSubjectName(
+  subject?: string | null,
+  options?: { separator?: string; fallback?: string; bio?: string | null }
+): string {
+  const list = formatSubjectList(subject, { bio: options?.bio })
+  if (list.length === 0) return options?.fallback ?? ''
+  return list.join(options?.separator ?? ' • ')
+}
+
+/**
+ * Normalizes inconsistent teacher experience strings (e.g. "12 سنه خبره", "3 سنوات",
+ * "خبره 5 سنوات", "02") into consistent Arabic ("12 سنة خبرة") or returns "" when
+ * empty/invalid so the UI can hide the line cleanly.
+ */
+export function formatExperience(raw?: string | null): string {
+  if (!raw) return ''
+  const trimmed = String(raw).replace(/\s+/g, ' ').trim()
+  if (!trimmed) return ''
+
+  // Convert Eastern Arabic numerals to ASCII for parsing
+  const asciiDigits = trimmed.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+
+  // Reject invalid placeholders like "0", "02", "03", "test", "تيست", or purely numeric values without units
+  if (/^[\d\s\-_.]+$/.test(asciiDigits)) return ''
+  if (/^(test|testing|تيست|تجربة|none|null|n\/a)$/i.test(asciiDigits)) return ''
+
+  // Match simple "<years> سنة/سنوات/سنين خبرة" or "خبرة <years> سنوات"
+  const shortYearsMatch = asciiDigits.match(
+    /^(?:خبر[ةه]\s*)?(\d{1,2})\s*(?:سن(?:ة|ه|وات|ين)|عام(?:اً|ا)?|أعوام|اعوام)(?:\s*خبر[ةه])?\.?$/i
+  )
+  if (shortYearsMatch) {
+    const n = parseInt(shortYearsMatch[1], 10)
+    if (!Number.isFinite(n) || n <= 0 || n > 60) return ''
+    if (n === 1) return 'سنة خبرة'
+    if (n === 2) return 'سنتان خبرة'
+    if (n >= 3 && n <= 10) return `${n} سنوات خبرة`
+    return `${n} سنة خبرة`
+  }
+
+  // Longer descriptive experience sentence: normalize common spelling variants cleanly
+  if (/[\u0600-\u06FF]/.test(trimmed) && trimmed.length >= 4) {
+    return trimmed
+      .replace(/\bخبره\b/g, 'خبرة')
+      .replace(/\bسنه\b/g, 'سنة')
+      .replace(/\.+$/, '')
+      .trim()
+  }
+
+  return ''
+}
+
+const TEST_TEXT_PATTERN = /(^|\s)(test|testing|dummy|placeholder|تيست)(\s|$)/i
+
+/**
+ * Detects incomplete or test/placeholder courses that should be marked noindex
+ * and excluded from sitemaps without deleting production records.
+ */
+export function isIncompleteOrTestCourse(course?: {
+  title?: string | null
+  description?: string | null
+  teacher?: { name?: string | null } | null
+} | null): boolean {
+  if (!course) return true
+  const title = (course.title || '').replace(/\s+/g, ' ').trim()
+  const desc = (course.description || '').replace(/\s+/g, ' ').trim()
+  const teacherName = (course.teacher?.name || '').replace(/\s+/g, ' ').trim()
+
+  if (!title || title.length < 3) return true
+  if (/^[\d\s\-_.]+$/.test(title)) return true
+  if (TEST_TEXT_PATTERN.test(title) || TEST_TEXT_PATTERN.test(desc) || TEST_TEXT_PATTERN.test(teacherName)) return true
+  if (desc && /^[\d\s\-_.]+$/.test(desc)) return true
+  // Short gibberish latin titles like "jd sj" with no Arabic and no real description
+  if (!/[\u0600-\u06FF]/.test(title) && title.length <= 6 && (!desc || desc.length < 15)) return true
+
+  return false
+}
+
+/**
+ * Detects incomplete or test/placeholder teacher profiles that should be marked noindex
+ * and excluded from sitemaps without deleting production records.
+ */
+export function isIncompleteOrTestTeacher(teacher?: {
+  name?: string | null
+  bio?: string | null
+  experience?: string | null
+  avatar?: string | null
+  courses_count?: number
+  published_courses_count?: number
+} | null): boolean {
+  if (!teacher) return true
+  const name = (teacher.name || '').replace(/\s+/g, ' ').trim()
+  const bio = (teacher.bio || '').replace(/\s+/g, ' ').trim()
+  const exp = (teacher.experience || '').replace(/\s+/g, ' ').trim()
+
+  if (!name || name.length < 3) return true
+  if (/^[\d\s\-_.]+$/.test(name)) return true
+  if (TEST_TEXT_PATTERN.test(name) || TEST_TEXT_PATTERN.test(bio)) return true
+  // Placeholder bio/experience that are pure digits (e.g. bio "02", exp "03") with no avatar
+  const bioIsDigits = Boolean(bio) && /^[\d\s\-_.]+$/.test(bio)
+  const expIsDigits = Boolean(exp) && /^[\d\s\-_.]+$/.test(exp)
+  if ((bioIsDigits || expIsDigits) && !teacher.avatar && !(teacher.courses_count || teacher.published_courses_count)) {
+    return true
+  }
+
+  return false
 }
 
 /**
