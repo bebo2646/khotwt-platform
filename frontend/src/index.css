@@ -103,7 +103,7 @@
 
 /* Mobile & Low-End GPU optimization for ambient blur circles */
 @media (max-width: 768px) {
-  .fixed.inset-0 [class*="blur-"] {
+  .fixed.inset-0.pointer-events-none [class*="blur-"] {
     filter: blur(40px) !important;
     -webkit-filter: blur(40px) !important;
     transform: translateZ(0);

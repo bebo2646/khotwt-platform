@@ -325,12 +325,9 @@ export function StudentAttemptReviewModal({
     <AnimatePresence>
       <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 select-none font-sans" dir="rtl">
         {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+        <div
+          className="absolute inset-0 cursor-pointer"
           onClick={onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md cursor-pointer"
         />
 
         {/* Modal Window */}
